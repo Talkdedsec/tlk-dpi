@@ -1,0 +1,9 @@
+WinDivert is licensed under the GNU Lesser General Public License (LGPL)
+Version 3.
+
+WinDivert is Copyright (C) 2013-2024 basil00
+
+For full license text, see: https://www.gnu.org/licenses/lgpl-3.0.html
+
+This software uses the WinDivert library for packet interception.
+WinDivert source code is available at: https://github.com/basil00/WinDivert

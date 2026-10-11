@@ -1,0 +1,258 @@
+pub mod dns;
+pub mod packet;
+pub mod quic;
+pub mod stats;
+pub mod strategy;
+pub mod windivert;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use crate::config::{DnsConfig, Profile, Settings};
+use stats::Stats;
+use windivert::{RecvError, SafeHandle, WinDivertAddress, WinDivertLib};
+
+/// Motoru dışarıdan durdurma yetkisi. Ctrl+C işleyicisine ve arayüze verilir.
+///
+/// Yalnızca bayrağı indirmek yetmez: döngüler WinDivertRecv içinde süresiz
+/// bloke olur ve eşleşen bir sonraki pakete kadar bayrağı görmezler.
+/// WinDivertShutdown bekleyen recv'leri hemen serbest bırakır.
+#[derive(Clone)]
+pub struct ShutdownToken {
+    running: Arc<AtomicBool>,
+    wd: WinDivertLib,
+    handles: Vec<SafeHandle>,
+}
+
+impl ShutdownToken {
+    pub fn trigger(&self) {
+        self.running.store(false, Ordering::SeqCst);
+        for h in &self.handles {
+            self.wd.shutdown(h.0);
+        }
+    }
+}
+
+pub struct Engine {
+    profile: Profile,
+    dns_config: DnsConfig,
+    running: Arc<AtomicBool>,
+    wd: WinDivertLib,
+    tcp_handle: SafeHandle,
+    dns_handle: Option<SafeHandle>,
+    quic_handle: Option<SafeHandle>,
+    stats: Arc<Stats>,
+}
+
+pub const TCP_LAYER: &str = "TCP 80/443";
+pub const DNS_LAYER: &str = "DNS 53";
+pub const QUIC_LAYER: &str = "QUIC 443";
+
+/// Motorun açtığı WinDivert filtreleri: (ad, filtre, oncelik).
+///
+/// Tanılamanın motorla birebir aynı filtreleri denemesi için tek kaynak.
+pub fn filters(settings: &Settings) -> Vec<(&'static str, String, i16)> {
+    // `ip and` şart: filtre bu olmadan IPv6 paketlerini de yakalar ve
+    // IPv4 varsayan başlık ayrıştırıcısı bozuk paket üretir.
+    let mut out = vec![(
+        TCP_LAYER,
+        "outbound and ip and tcp and \
+         (tcp.DstPort == 80 or tcp.DstPort == 443) and \
+         tcp.PayloadLength > 0"
+            .to_string(),
+        0i16,
+    )];
+
+    if settings.profile().uses_dns_redirect() {
+        let a = settings.dns().addr;
+        out.push((
+            DNS_LAYER,
+            format!(
+                "(outbound and ip and udp and udp.DstPort == 53) or \
+                 (inbound and ip and udp and ip.SrcAddr == {}.{}.{}.{} and \
+                  udp.SrcPort == {})",
+                a[0],
+                a[1],
+                a[2],
+                a[3],
+                settings.dns().port
+            ),
+            -1,
+        ));
+    }
+
+    if settings.quic_block {
+        out.push((
+            QUIC_LAYER,
+            "outbound and ip and udp and udp.DstPort == 443".to_string(),
+            -2,
+        ));
+    }
+
+    out
+}
+
+/// Her adımı tek tek dener ve sonucunu bildirir. Motor başlamadığında
+/// hangi aşamada tıkandığını göstermek için.
+pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
+    let mut report = Vec::new();
+
+    match windivert::dll_path() {
+        Ok(p) => report.push((format!("WinDivert.dll: {}", p.display()), Ok(()))),
+        Err(e) => {
+            report.push(("WinDivert.dll bulunamadi".to_string(), Err(e)));
+            return report;
+        }
+    }
+
+    let wd = match WinDivertLib::load() {
+        Ok(w) => {
+            report.push(("DLL yuklendi, simgeler cozuldu".to_string(), Ok(())));
+            w
+        }
+        Err(e) => {
+            report.push(("DLL yuklendi, simgeler cozuldu".to_string(), Err(e)));
+            return report;
+        }
+    };
+
+    for (name, filter, prio) in filters(settings) {
+        let result = match wd.open(&filter, 0, prio, 0) {
+            Ok(h) => {
+                wd.close(h);
+                Ok(())
+            }
+            Err(e) => Err(e),
+        };
+        report.push((format!("{} katmani acildi", name), result));
+    }
+
+    report
+}
+
+impl Engine {
+    pub fn new(settings: &Settings) -> Result<Self, String> {
+        let wd = WinDivertLib::load()?;
+        let profile = settings.profile();
+        let dns_config = settings.dns();
+
+        let mut tcp_handle = None;
+        let mut dns_handle = None;
+        let mut quic_handle = None;
+        let mut opened: Vec<SafeHandle> = Vec::new();
+
+        for (name, filter, prio) in filters(settings) {
+            let handle = match wd.open(&filter, 0, prio, 0) {
+                Ok(h) => SafeHandle(h),
+                Err(e) => {
+                    // Açılan handle'lar hata halinde sızmamalı
+                    for h in &opened {
+                        wd.close(h.0);
+                    }
+                    return Err(format!("{} \u{2014} {}", name, e));
+                }
+            };
+            opened.push(handle);
+
+            match name {
+                TCP_LAYER => tcp_handle = Some(handle),
+                DNS_LAYER => dns_handle = Some(handle),
+                QUIC_LAYER => quic_handle = Some(handle),
+                _ => {}
+            }
+        }
+
+        let tcp_handle = tcp_handle.expect("TCP katmani her zaman acilir");
+
+        Ok(Self {
+            profile,
+            dns_config,
+            running: Arc::new(AtomicBool::new(true)),
+            wd,
+            tcp_handle,
+            dns_handle,
+            quic_handle,
+            stats: Arc::new(Stats::new()),
+        })
+    }
+
+    pub fn stats(&self) -> Arc<Stats> {
+        Arc::clone(&self.stats)
+    }
+
+    pub fn shutdown_token(&self) -> ShutdownToken {
+        ShutdownToken {
+            running: Arc::clone(&self.running),
+            wd: self.wd.clone(),
+            handles: self.all_handles(),
+        }
+    }
+
+    fn all_handles(&self) -> Vec<SafeHandle> {
+        let mut handles = vec![self.tcp_handle];
+        handles.extend(self.dns_handle);
+        handles.extend(self.quic_handle);
+        handles
+    }
+
+    pub fn run(self) -> Result<(), String> {
+        let dns_thread = self.dns_handle.map(|h| {
+            let wd = self.wd.clone();
+            let cfg = self.dns_config.clone();
+            let flag = Arc::clone(&self.running);
+            let stats = Arc::clone(&self.stats);
+            std::thread::spawn(move || dns::dns_redirect_loop(&wd, h, &cfg, &flag, &stats))
+        });
+
+        let quic_thread = self.quic_handle.map(|h| {
+            let wd = self.wd.clone();
+            let flag = Arc::clone(&self.running);
+            let stats = Arc::clone(&self.stats);
+            std::thread::spawn(move || quic::quic_block_loop(&wd, h, &flag, &stats))
+        });
+
+        let mut buf = vec![0u8; 65535];
+        let mut addr = WinDivertAddress::new();
+        let mut result = Ok(());
+
+        while self.running.load(Ordering::Relaxed) {
+            match self.wd.recv(self.tcp_handle.0, &mut buf, &mut addr) {
+                Ok(len) => {
+                    strategy::process_packet(
+                        &self.wd,
+                        self.tcp_handle.0,
+                        &buf[..len],
+                        &addr,
+                        &self.profile,
+                        &self.stats,
+                    );
+                }
+                Err(RecvError::Shutdown) => break,
+                Err(RecvError::Failed(msg)) => {
+                    if !self.running.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    result = Err(msg);
+                    break;
+                }
+            }
+        }
+
+        // Yardımcı thread'ler de recv'de bloke olabilir; önce onları uyandır.
+        self.running.store(false, Ordering::SeqCst);
+        for h in self.all_handles() {
+            self.wd.shutdown(h.0);
+        }
+        if let Some(t) = dns_thread {
+            let _ = t.join();
+        }
+        if let Some(t) = quic_thread {
+            let _ = t.join();
+        }
+        for h in self.all_handles() {
+            self.wd.close(h.0);
+        }
+
+        result
+    }
+}
