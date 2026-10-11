@@ -33,8 +33,8 @@ impl Profile {
             Profile::SplitOnly => "Bölme, sahte paket (yanlış checksum)",
             Profile::TtlDns => "Sahte paket (TTL=3), DNS",
             Profile::SplitDns => "Bölme, DNS yönlendirme",
-            Profile::Aggressive => "Çoklu bölme, sahte paket (TTL=4), DNS",
-            Profile::AggressiveOnly => "Çoklu bölme, sahte paket (TTL=4)",
+            Profile::Aggressive => "Bölme, sahte paket (TTL=4), DNS",
+            Profile::AggressiveOnly => "Bölme, sahte paket (TTL=4)",
             Profile::TtlOnly => "Sahte paket (TTL=3)",
         }
     }
