@@ -8,6 +8,7 @@ pub mod windivert;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use crate::blocklist::Blocklist;
 use crate::config::{DnsConfig, Profile, Settings};
 use stats::Stats;
 use windivert::{RecvError, SafeHandle, WinDivertAddress, WinDivertLib};
@@ -42,6 +43,7 @@ pub struct Engine {
     dns_handle: Option<SafeHandle>,
     quic_handle: Option<SafeHandle>,
     stats: Arc<Stats>,
+    blocklist: Arc<Blocklist>,
 }
 
 pub const TCP_LAYER: &str = "TCP 80/443";
@@ -182,11 +184,17 @@ impl Engine {
             dns_handle,
             quic_handle,
             stats: Arc::new(Stats::new()),
+            blocklist: Arc::new(Blocklist::load()),
         })
     }
 
     pub fn stats(&self) -> Arc<Stats> {
         Arc::clone(&self.stats)
+    }
+
+    /// Yüklü liste girdisi sayısı. 0 ise her istek işlenir.
+    pub fn blocklist_size(&self) -> usize {
+        self.blocklist.len()
     }
 
     pub fn shutdown_token(&self) -> ShutdownToken {
@@ -234,6 +242,7 @@ impl Engine {
                         &addr,
                         &self.profile,
                         &self.stats,
+                        &self.blocklist,
                     );
                 }
                 Err(RecvError::Shutdown) => break,

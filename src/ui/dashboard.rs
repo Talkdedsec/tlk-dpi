@@ -19,12 +19,18 @@ use crate::ui::{clock, group, pad_to, VERSION};
 /// Çerçeve içi genişlik
 const INNER: usize = 40;
 /// Toplam satır sayısı: kenarlıklar + içerik
-const HEIGHT: usize = 20;
+const HEIGHT: usize = 22;
 const REFRESH: Duration = Duration::from_millis(200);
 
 /// Motor çalışırken canlı durum ekranı. Kullanıcı q/Esc/Ctrl+C ile
 /// durdurduğunda veya motor kendi kendine bittiğinde döner.
-pub fn run(profile: Profile, stats: &Stats, token: &ShutdownToken, done: &AtomicBool) {
+pub fn run(
+    profile: Profile,
+    blocklist_size: usize,
+    stats: &Stats,
+    token: &ShutdownToken,
+    done: &AtomicBool,
+) {
     let start = Instant::now();
     let mut out = stdout();
     let mut frame: u64 = 0;
@@ -39,7 +45,15 @@ pub fn run(profile: Profile, stats: &Stats, token: &ShutdownToken, done: &Atomic
             break;
         }
 
-        draw(&mut out, profile, stats, start.elapsed().as_secs(), frame, &mut needs_clear);
+        draw(
+            &mut out,
+            profile,
+            blocklist_size,
+            stats,
+            start.elapsed().as_secs(),
+            frame,
+            &mut needs_clear,
+        );
         frame += 1;
 
         if poll(REFRESH).unwrap_or(false) {
@@ -63,6 +77,7 @@ pub fn run(profile: Profile, stats: &Stats, token: &ShutdownToken, done: &Atomic
 fn draw<W: Write>(
     out: &mut W,
     profile: Profile,
+    blocklist_size: usize,
     stats: &Stats,
     secs: u64,
     frame: u64,
@@ -137,6 +152,27 @@ fn draw<W: Write>(
     );
     y += 1;
 
+    // ── Liste durumu ──
+    let liste = if blocklist_size == 0 {
+        "kapali (hepsi islenir)".to_string()
+    } else {
+        format!("{} alan", group(blocklist_size as u64))
+    };
+    row_colored(
+        out,
+        left,
+        y,
+        &format!("  {:<9}", "Liste"),
+        &liste,
+        style::MID,
+        if blocklist_size == 0 {
+            style::DIM
+        } else {
+            style::BRIGHT
+        },
+    );
+    y += 1;
+
     row(out, left, y, "");
     y += 1;
 
@@ -158,6 +194,7 @@ fn draw<W: Write>(
             Some(("IPv6", stats.get(&stats.v6))),
             Some(("QUIC", stats.get(&stats.quic))),
         ),
+        (Some(("Atlanan", stats.get(&stats.skipped))), None),
     ];
     for (a, b) in grid {
         stat_row(out, left, y, a, b);
@@ -356,6 +393,7 @@ mod tests {
         draw(
             &mut buf,
             Profile::Standard,
+            12,
             &stats,
             4 * 60 + 17,
             0,
@@ -386,6 +424,12 @@ mod tests {
         assert!(lines[3].contains("00:04:17"));
         assert!(lines.iter().any(|l| l.contains("cdn.example.com")));
         assert!(lines.iter().any(|l| l.contains("QUIC")));
+        assert!(lines.iter().any(|l| l.contains("IPv6")));
+        assert!(lines.iter().any(|l| l.contains("Atlanan")));
+        assert!(
+            lines.iter().any(|l| l.contains("Liste") && l.contains("12")),
+            "liste girdi sayisi gorunmeli"
+        );
 
         // HEIGHT gerçekte çizilen satır aralığıyla uyuşmalı
         let rows = drawn_rows(&buf);

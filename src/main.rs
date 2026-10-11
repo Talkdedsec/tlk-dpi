@@ -1,3 +1,4 @@
+mod blocklist;
 mod config;
 mod engine;
 mod instance;
@@ -146,6 +147,8 @@ fn run_with_dashboard(settings: &config::Settings) -> Outcome {
 
     let stats = engine.stats();
     let token = engine.shutdown_token();
+    // Motor thread'e tasinmadan once okunmali
+    let blocklist_size = engine.blocklist_size();
 
     // `tlk-dpi stop` baska bir pencereden durdurabilsin
     let remote = token.clone();
@@ -161,7 +164,7 @@ fn run_with_dashboard(settings: &config::Settings) -> Outcome {
     });
 
     let started = Instant::now();
-    ui::dashboard::run(profile, &stats, &token, &done);
+    ui::dashboard::run(profile, blocklist_size, &stats, &token, &done);
 
     match worker.join() {
         Ok(Err(msg)) => Outcome::Failed(msg),
@@ -346,6 +349,16 @@ fn diagnose_mode() {
     );
     if !is_admin() {
         println!("    WinDivert surucusu yonetici olmadan acilamaz.");
+    }
+
+    let list = blocklist::Blocklist::load();
+    println!("  \u{25b8} Liste: {}", blocklist::path().display());
+    if list.is_empty() {
+        println!("    Yok ya da bos \u{2014} her istek islenir.");
+        println!("    Yalnizca belirli alanlara dokunmak icin bu dosyaya");
+        println!("    satir basina bir alan adi yazin (# yorum, *. joker).");
+    } else {
+        println!("    {} alan \u{2014} yalnizca bunlara mudahale edilir.", list.len());
     }
 
     let mut failed = false;

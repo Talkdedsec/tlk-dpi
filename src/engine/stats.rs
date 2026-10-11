@@ -15,6 +15,8 @@ pub struct Stats {
     pub quic: AtomicU64,
     /// IPv6 üzerinden işlenen istekler
     pub v6: AtomicU64,
+    /// Listede olmadığı için dokunulmadan geçen istekler
+    pub skipped: AtomicU64,
     events: Mutex<VecDeque<(&'static str, String)>>,
 }
 
@@ -29,6 +31,7 @@ impl Stats {
             dns: AtomicU64::new(0),
             quic: AtomicU64::new(0),
             v6: AtomicU64::new(0),
+            skipped: AtomicU64::new(0),
             events: Mutex::new(VecDeque::with_capacity(MAX_EVENTS)),
         }
     }

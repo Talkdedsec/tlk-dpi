@@ -77,6 +77,14 @@ pub enum Acquired {
 
 /// Tek örnek kilidini al.
 pub fn acquire() -> Acquired {
+    // Mutex *oluşturma* hakkı olmadığımız bir ad alanındaki nesneyi bile
+    // açabiliriz. Bu ön kontrol olmadan, `Global\`ı oluşturamayan bir
+    // süreç `Local\`a düşüp yönetici bir örnek çalışırken kendini tek
+    // sanardı.
+    if is_running() {
+        return Acquired::AlreadyRunning;
+    }
+
     for ns in NAMESPACES {
         let name = wide(&format!("{}{}", ns, MUTEX_SUFFIX));
         let handle = unsafe { CreateMutexW(ptr::null(), 1, name.as_ptr()) };

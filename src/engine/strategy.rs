@@ -1,3 +1,4 @@
+use crate::blocklist::Blocklist;
 use crate::config::Profile;
 use crate::engine::packet::{self, Layout};
 use crate::engine::stats::Stats;
@@ -11,6 +12,7 @@ pub fn process_packet(
     addr: &WinDivertAddress,
     profile: &Profile,
     stats: &Stats,
+    blocklist: &Blocklist,
 ) {
     Stats::bump(&stats.packets);
 
@@ -48,6 +50,19 @@ pub fn process_packet(
         Stats::bump(&stats.v6);
     }
 
+    let host = packet::extract_host(payload);
+
+    // Liste doluysa yalnızca eşleşen adlara dokun. Host çıkarılamadıysa
+    // eşleştiremeyiz, dolayısıyla paket olduğu gibi geçer.
+    if !blocklist.is_empty() {
+        let allowed = host.as_deref().is_some_and(|h| blocklist.matches(h));
+        if !allowed {
+            Stats::bump(&stats.skipped);
+            let _ = wd.send(handle, buf, addr);
+            return;
+        }
+    }
+
     // Bölme noktası host adının ortası: böylece hiçbir segment adın
     // tamamını taşımaz ve yeniden birleştirme yapmayan DPI eşleştiremez.
     let split_pos = if profile.uses_split() {
@@ -69,7 +84,7 @@ pub fn process_packet(
 
     if should_split {
         Stats::bump(&stats.split);
-        if let Some(host) = packet::extract_host(payload) {
+        if let Some(host) = host {
             stats.record("bolme", host);
         }
 
@@ -93,7 +108,7 @@ pub fn process_packet(
         if profile.uses_fake_packet() {
             Stats::bump(&stats.fake);
             send_fake(wd, handle, buf, layout, addr, profile, seed);
-            if let Some(host) = packet::extract_host(payload) {
+            if let Some(host) = host {
                 stats.record("sahte", host);
             }
         }
