@@ -15,6 +15,7 @@ use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::config::Settings;
 use crate::engine::{Engine, ShutdownToken};
+use crate::instance;
 
 pub const SERVICE_NAME: &str = "tlk-dpi";
 
@@ -185,6 +186,23 @@ fn serve(arguments: Vec<OsString>) -> Result<(), windows_service::Error> {
     )?;
 
     let settings = settings_from_args(&arguments);
+
+    // Etkilesimli bir ornek calisiyorsa hizmet baslamamali: ikisi birden
+    // ayni filtrelere baglanirsa her paket iki kez islenir.
+    let _lock = match instance::acquire() {
+        instance::Acquired::Held(lock) => Some(lock),
+        instance::Acquired::Unavailable => None,
+        instance::Acquired::AlreadyRunning => {
+            log("baska bir tlk-dpi ornegi calisiyor, hizmet baslatilmadi");
+            report(
+                ServiceState::Stopped,
+                ServiceControlAccept::empty(),
+                ServiceExitCode::Win32(1),
+            )?;
+            return Ok(());
+        }
+    };
+
     let engine = match Engine::new(&settings) {
         Ok(e) => e,
         Err(msg) => {
@@ -198,6 +216,10 @@ fn serve(arguments: Vec<OsString>) -> Result<(), windows_service::Error> {
             return Ok(());
         }
     };
+
+    // `tlk-dpi stop` hizmeti de durdurabilsin
+    let remote = engine.shutdown_token();
+    instance::listen_for_stop(move || remote.trigger());
 
     if let Ok(mut guard) = token.lock() {
         *guard = Some(engine.shutdown_token());

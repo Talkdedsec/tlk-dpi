@@ -1,5 +1,6 @@
 mod config;
 mod engine;
+mod instance;
 mod service;
 mod ui;
 
@@ -74,6 +75,17 @@ fn interactive_mode() {
         process::exit(1);
     }
 
+    // Kilit kurulamazsa koruma olmadan devam edilir: bir mutex hatası
+    // yüzünden aracı hiç çalıştırmamak yanlış olur.
+    let _lock = match instance::acquire() {
+        instance::Acquired::Held(lock) => Some(lock),
+        instance::Acquired::Unavailable => None,
+        instance::Acquired::AlreadyRunning => {
+            report_already_running();
+            return;
+        }
+    };
+
     // Logo, menü ve çalışma ekranı tek bir alternate screen içinde yaşar.
     let outcome = {
         let _guard = ui::TermGuard::enter();
@@ -114,6 +126,16 @@ fn interactive_mode() {
     }
 }
 
+fn report_already_running() {
+    eprintln!();
+    eprintln!("  tlk-dpi zaten calisiyor.");
+    eprintln!("  Iki ornek paketleri iki kez isler ve baglantilari bozar.");
+    eprintln!();
+    eprintln!("  Calisan ornegi durdurmak icin: tlk-dpi stop");
+    eprintln!();
+    ui::hold_console();
+}
+
 /// Motoru arka thread'de çalıştırıp canlı durum ekranını göster.
 fn run_with_dashboard(settings: &config::Settings) -> Outcome {
     let engine = match engine::Engine::new(settings) {
@@ -124,6 +146,11 @@ fn run_with_dashboard(settings: &config::Settings) -> Outcome {
 
     let stats = engine.stats();
     let token = engine.shutdown_token();
+
+    // `tlk-dpi stop` baska bir pencereden durdurabilsin
+    let remote = token.clone();
+    instance::listen_for_stop(move || remote.trigger());
+
     let done = Arc::new(AtomicBool::new(false));
 
     let done_writer = Arc::clone(&done);
@@ -152,6 +179,15 @@ fn start_mode(method: Option<usize>) {
         ui::hold_console();
         process::exit(1);
     }
+
+    let _lock = match instance::acquire() {
+        instance::Acquired::Held(lock) => Some(lock),
+        instance::Acquired::Unavailable => None,
+        instance::Acquired::AlreadyRunning => {
+            report_already_running();
+            process::exit(1);
+        }
+    };
 
     let mut settings = config::Settings::load();
     if let Some(n) = method {
@@ -192,6 +228,9 @@ fn start_plain(settings: &config::Settings) {
 
     let stats = engine.stats();
     let token = engine.shutdown_token();
+
+    let remote = token.clone();
+    instance::listen_for_stop(move || remote.trigger());
     ctrlc::set_handler(move || token.trigger()).ok();
 
     println!("  \u{25b8} Aktif. Durdurmak icin Ctrl+C");
@@ -237,19 +276,37 @@ fn spawn_reporter(
     })
 }
 
+/// Çalışan örneği durdur. Hizmet de etkileşimli örnek de aynı
+/// adlandırılmış olayı dinlediği için ikisi için de çalışır.
 fn stop_mode() {
-    println!("  Calisan hizmet durduruluyor...");
-    let output = std::process::Command::new("sc")
+    if instance::send_stop() {
+        println!("  \u{2713} Durdurma sinyali gonderildi.");
+        return;
+    }
+
+    // Olay yoksa hizmet SCM uzerinden durdurulmayi bekliyor olabilir
+    let stopped = std::process::Command::new("sc")
         .args(["stop", "tlk-dpi"])
-        .output();
-    match output {
-        Ok(o) if o.status.success() => println!("  \u{2713} Hizmet durduruldu."),
-        _ => eprintln!("  Calisan hizmet bulunamadi. Ctrl+C ile durdurun."),
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+
+    if stopped {
+        println!("  \u{2713} Hizmet durduruldu.");
+    } else {
+        eprintln!("  Calisan tlk-dpi bulunamadi.");
     }
 }
 
 fn status_mode() {
     println!("  tlk-dpi durum:");
+
+    if instance::is_running() {
+        println!("  \u{25b8} Calisiyor");
+    } else {
+        println!("  \u{25b8} Calismiyor");
+    }
+
     let output = std::process::Command::new("sc")
         .args(["query", "tlk-dpi"])
         .output();
