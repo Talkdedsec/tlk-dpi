@@ -52,11 +52,11 @@ pub const QUIC_LAYER: &str = "QUIC 443";
 ///
 /// Tanılamanın motorla birebir aynı filtreleri denemesi için tek kaynak.
 pub fn filters(settings: &Settings) -> Vec<(&'static str, String, i16)> {
-    // `ip and` şart: filtre bu olmadan IPv6 paketlerini de yakalar ve
-    // IPv4 varsayan başlık ayrıştırıcısı bozuk paket üretir.
+    // Sürüm kısıtı yok: ayrıştırıcı IPv4 ve IPv6 başlıklarını ayırt ediyor,
+    // tek handle her ikisini de karşılıyor.
     let mut out = vec![(
         TCP_LAYER,
-        "outbound and ip and tcp and \
+        "outbound and tcp and \
          (tcp.DstPort == 80 or tcp.DstPort == 443) and \
          tcp.PayloadLength > 0"
             .to_string(),
@@ -65,6 +65,8 @@ pub fn filters(settings: &Settings) -> Vec<(&'static str, String, i16)> {
 
     if settings.profile().uses_dns_redirect() {
         let a = settings.dns().addr;
+        // `ip and` burada kasıtlı: yönlendirme hedef adresi birebir yazıyor
+        // ve yapılandırılmış sunucu IPv4. IPv6 DNS trafiğine dokunulmuyor.
         out.push((
             DNS_LAYER,
             format!(
@@ -84,7 +86,7 @@ pub fn filters(settings: &Settings) -> Vec<(&'static str, String, i16)> {
     if settings.quic_block {
         out.push((
             QUIC_LAYER,
-            "outbound and ip and udp and udp.DstPort == 443".to_string(),
+            "outbound and udp and udp.DstPort == 443".to_string(),
             -2,
         ));
     }
@@ -117,6 +119,13 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
     };
 
     for (name, filter, prio) in filters(settings) {
+        // Filtreyi önce ayrı doğrula: WinDivertOpen yetki istediği için
+        // sözdizimi hatası ile yetki hatası aksi halde ayırt edilemez.
+        report.push((
+            format!("{} filtresi gecerli", name),
+            wd.compile_filter(&filter, 0),
+        ));
+
         let result = match wd.open(&filter, 0, prio, 0) {
             Ok(h) => {
                 wd.close(h);
@@ -254,5 +263,80 @@ impl Engine {
         }
 
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(method: usize, quic: bool) -> Settings {
+        Settings {
+            method,
+            quic_block: quic,
+            ..Default::default()
+        }
+    }
+
+    /// Filtreler WinDivert'in kendi derleyicisinden geçmeli. Sürücüyü
+    /// açmak yönetici hakkı ister, bu doğrulama istemez.
+    #[test]
+    fn tum_filtreler_derlenir() {
+        let wd = match WinDivertLib::load() {
+            Ok(w) => w,
+            // DLL yoksa sinanacak bir sey yok
+            Err(_) => return,
+        };
+
+        // Hatali filtreyi gercekten yakaladigini once dogrula, yoksa
+        // asagidaki gecisler anlamsiz olur
+        assert!(wd.compile_filter("outbound and bunyokki == 1", 0).is_err());
+        assert!(wd.compile_filter("outbound and and", 0).is_err());
+
+        for method in 1..=7 {
+            for quic in [true, false] {
+                let s = settings(method, quic);
+                for (name, filter, _) in filters(&s) {
+                    assert!(
+                        wd.compile_filter(&filter, 0).is_ok(),
+                        "yontem {} quic {} \u{2014} {} filtresi derlenmedi: {}",
+                        method,
+                        quic,
+                        name,
+                        filter
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn filtre_kumesi_ayarlara_gore_degisir() {
+        // DNS yonlendirmesi olmayan profil (7 = yalnizca TTL)
+        let names: Vec<&str> = filters(&settings(7, false))
+            .into_iter()
+            .map(|(n, _, _)| n)
+            .collect();
+        assert_eq!(names, vec![TCP_LAYER]);
+
+        let names: Vec<&str> = filters(&settings(1, true))
+            .into_iter()
+            .map(|(n, _, _)| n)
+            .collect();
+        assert_eq!(names, vec![TCP_LAYER, DNS_LAYER, QUIC_LAYER]);
+
+        // TCP ve QUIC filtreleri surum kisiti tasimamali (IPv6 de kapsanir)
+        for (name, filter, _) in filters(&settings(1, true)) {
+            if name == DNS_LAYER {
+                assert!(filter.contains("ip and"), "DNS yolu IPv4'e kisitli kalmali");
+            } else {
+                assert!(
+                    !filter.contains("ip and") && !filter.contains("ipv6"),
+                    "{} filtresi surum kisiti tasimamali: {}",
+                    name,
+                    filter
+                );
+            }
+        }
     }
 }

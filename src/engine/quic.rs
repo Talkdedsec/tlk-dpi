@@ -39,8 +39,8 @@ pub fn quic_block_loop(
         };
 
         let pkt = &buf[..len];
-        let ip_h = match packet::validate_ipv4_udp(pkt) {
-            Some(h) => h,
+        let layout = match packet::validate_udp(pkt) {
+            Some(l) => l,
             None => {
                 let _ = wd.send(handle, pkt, &addr);
                 continue;
@@ -48,7 +48,7 @@ pub fn quic_block_loop(
         };
 
         // Paketi yeniden enjekte etmemek onu düşürmek demektir.
-        if packet::is_quic_initial(&pkt[ip_h + 8..]) {
+        if packet::is_quic_initial(&pkt[layout.payload_offset()..]) {
             Stats::bump(&stats.quic);
         } else {
             let _ = wd.send(handle, pkt, &addr);

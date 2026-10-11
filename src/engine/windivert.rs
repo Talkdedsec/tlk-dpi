@@ -35,6 +35,14 @@ type FnClose = unsafe extern "C" fn(WinDivertHandle) -> i32;
 type FnShutdown = unsafe extern "C" fn(WinDivertHandle, i32) -> i32;
 type FnCalcChecksums =
     unsafe extern "C" fn(*mut u8, u32, *mut WinDivertAddress, u64) -> i32;
+type FnCompileFilter = unsafe extern "C" fn(
+    *const i8,
+    i32,
+    *mut u8,
+    u32,
+    *mut *const i8,
+    *mut u32,
+) -> i32;
 
 /// WINDIVERT_SHUTDOWN_BOTH — hem recv hem send tarafını kapatır.
 /// Bekleyen WinDivertRecv çağrıları ERROR_NO_DATA ile hemen döner.
@@ -48,6 +56,7 @@ pub struct WinDivertLib {
     fn_close: FnClose,
     fn_shutdown: FnShutdown,
     fn_calc_checksums: FnCalcChecksums,
+    fn_compile_filter: FnCompileFilter,
 }
 
 // Function pointers are Send+Sync. Arc<Library> is Send.
@@ -65,6 +74,7 @@ impl Clone for WinDivertLib {
             fn_close: self.fn_close,
             fn_shutdown: self.fn_shutdown,
             fn_calc_checksums: self.fn_calc_checksums,
+            fn_compile_filter: self.fn_compile_filter,
         }
     }
 }
@@ -96,6 +106,9 @@ impl WinDivertLib {
             let fn_calc_checksums: FnCalcChecksums = *lib
                 .get::<FnCalcChecksums>(b"WinDivertHelperCalcChecksums\0")
                 .map_err(|e| format!("WinDivertHelperCalcChecksums bulunamadi: {}", e))?;
+            let fn_compile_filter: FnCompileFilter = *lib
+                .get::<FnCompileFilter>(b"WinDivertHelperCompileFilter\0")
+                .map_err(|e| format!("WinDivertHelperCompileFilter bulunamadi: {}", e))?;
 
             Ok(Self {
                 _lib: Arc::new(lib),
@@ -105,6 +118,7 @@ impl WinDivertLib {
                 fn_close,
                 fn_shutdown,
                 fn_calc_checksums,
+                fn_compile_filter,
             })
         }
     }
@@ -193,6 +207,42 @@ impl WinDivertLib {
         unsafe {
             (self.fn_shutdown)(handle, SHUTDOWN_BOTH);
         }
+    }
+
+    /// Filtre sözdizimini sürücüyü açmadan doğrula.
+    ///
+    /// WinDivertOpen yönetici hakkı gerektirdiği için filtre hatası ile
+    /// yetki hatası birbirine karışır; bu çağrı ayrıcalık istemez.
+    pub fn compile_filter(&self, filter: &str, layer: i32) -> Result<(), String> {
+        let c_filter =
+            CString::new(filter).map_err(|_| "Filtre null byte iceriyor".to_string())?;
+
+        let mut err_ptr: *const i8 = std::ptr::null();
+        let mut err_pos: u32 = 0;
+
+        let ok = unsafe {
+            (self.fn_compile_filter)(
+                c_filter.as_ptr(),
+                layer,
+                std::ptr::null_mut(),
+                0,
+                &mut err_ptr,
+                &mut err_pos,
+            )
+        };
+
+        if ok != 0 {
+            return Ok(());
+        }
+
+        let reason = if err_ptr.is_null() {
+            "bilinmeyen sozdizimi hatasi".to_string()
+        } else {
+            unsafe { std::ffi::CStr::from_ptr(err_ptr) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        Err(format!("filtre gecersiz ({}. karakter): {}", err_pos, reason))
     }
 
     pub fn calc_checksums(&self, buf: &mut [u8], addr: &mut WinDivertAddress) {

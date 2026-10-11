@@ -13,6 +13,8 @@ pub struct Stats {
     pub fake: AtomicU64,
     pub dns: AtomicU64,
     pub quic: AtomicU64,
+    /// IPv6 üzerinden işlenen istekler
+    pub v6: AtomicU64,
     events: Mutex<VecDeque<(&'static str, String)>>,
 }
 
@@ -26,6 +28,7 @@ impl Stats {
             fake: AtomicU64::new(0),
             dns: AtomicU64::new(0),
             quic: AtomicU64::new(0),
+            v6: AtomicU64::new(0),
             events: Mutex::new(VecDeque::with_capacity(MAX_EVENTS)),
         }
     }

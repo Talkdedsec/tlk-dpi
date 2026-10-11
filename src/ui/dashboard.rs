@@ -154,7 +154,10 @@ fn draw<W: Write>(
             Some(("Sahte", stats.get(&stats.fake))),
             Some(("DNS", stats.get(&stats.dns))),
         ),
-        (None, Some(("QUIC", stats.get(&stats.quic)))),
+        (
+            Some(("IPv6", stats.get(&stats.v6))),
+            Some(("QUIC", stats.get(&stats.quic))),
+        ),
     ];
     for (a, b) in grid {
         stat_row(out, left, y, a, b);

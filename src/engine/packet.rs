@@ -1,15 +1,48 @@
 #![allow(dead_code)]
-//! IP ve TCP paket başlıklarını okuma/yazma yardımcıları.
+//! IP, TCP ve UDP paket başlıklarını okuma/yazma yardımcıları.
 //! Tüm ağ alanları big-endian (network byte order).
 //!
-//! Bu modüldeki sabit ofsetli okuyucular (ip_ttl, ip_dst, …) sınır kontrolü
-//! yapmaz. Çağırmadan önce paketi `validate_ipv4_tcp` veya
-//! `validate_ipv4_udp` ile doğrula — WinDivert kısa ya da IPv6 paket
-//! teslim ettiğinde aksi halde panik oluşur.
+//! IPv4 ve IPv6 başlıkları üç önemli noktada ayrışır ve bu modül farkı
+//! `Layout` arkasında saklar:
+//!   - IPv6 başlığı sabit 40 bayttır, IPv4'te IHL alanından okunur
+//!   - IPv6'nın uzunluk alanı başlığı *hariç* tutar, IPv4'ün Total Length'i dahil eder
+//!   - IPv6'da başlık checksum'ı yoktur; hop limit de farklı ofsettedir
+//!
+//! Sabit ofsetli okuyucular sınır kontrolü yapmaz. Çağırmadan önce paketi
+//! `validate_tcp` / `validate_udp` ile doğrula — WinDivert kısa ya da
+//! beklenmedik paket teslim ettiğinde aksi halde panik oluşur.
 
 const IPV4_MIN_HDR: usize = 20;
+const IPV6_HDR: usize = 40;
 const TCP_MIN_HDR: usize = 20;
 const UDP_HDR: usize = 8;
+
+const PROTO_TCP: u8 = 6;
+const PROTO_UDP: u8 = 17;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IpVersion {
+    V4,
+    V6,
+}
+
+/// Doğrulanmış paketin başlık düzeni.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Layout {
+    pub version: IpVersion,
+    pub ip_hdr: usize,
+    pub transport_hdr: usize,
+}
+
+impl Layout {
+    pub fn payload_offset(&self) -> usize {
+        self.ip_hdr + self.transport_hdr
+    }
+
+    pub fn is_v6(&self) -> bool {
+        self.version == IpVersion::V6
+    }
+}
 
 /// IPv4 başlık uzunluğu (IHL alanı × 4)
 pub fn ip_header_len(pkt: &[u8]) -> usize {
@@ -28,33 +61,110 @@ pub fn is_ipv4(pkt: &[u8]) -> bool {
     ip_h >= IPV4_MIN_HDR && ip_h <= pkt.len()
 }
 
-/// IPv4 + TCP paketini doğrula. (ip_hdr_len, tcp_hdr_len) döner.
-/// Başlıklar paket içinde tamamen yer almıyorsa None.
-pub fn validate_ipv4_tcp(pkt: &[u8]) -> Option<(usize, usize)> {
-    if !is_ipv4(pkt) || ip_protocol(pkt) != 6 {
-        return None;
+/// IP başlığını çöz: (sürüm, başlık uzunluğu, taşınan protokol).
+///
+/// IPv6 uzantı başlıkları (Next Header 6/17 dışında) desteklenmez; bu
+/// paketler None döner ve çağıran onlara dokunmadan geçirir.
+fn ip_header(pkt: &[u8]) -> Option<(IpVersion, usize, u8)> {
+    match pkt.first()? >> 4 {
+        4 => {
+            if !is_ipv4(pkt) {
+                return None;
+            }
+            Some((IpVersion::V4, ip_header_len(pkt), pkt[9]))
+        }
+        6 => {
+            if pkt.len() < IPV6_HDR {
+                return None;
+            }
+            Some((IpVersion::V6, IPV6_HDR, pkt[6]))
+        }
+        _ => None,
     }
-    let ip_h = ip_header_len(pkt);
-    if ip_h + TCP_MIN_HDR > pkt.len() {
-        return None;
-    }
-    let tcp_h = tcp_header_len(pkt, ip_h);
-    if tcp_h < TCP_MIN_HDR || ip_h + tcp_h > pkt.len() {
-        return None;
-    }
-    Some((ip_h, tcp_h))
 }
 
-/// IPv4 + UDP paketini doğrula. ip_hdr_len döner.
+/// TCP paketini doğrula (IPv4 veya IPv6).
+pub fn validate_tcp(pkt: &[u8]) -> Option<Layout> {
+    let (version, ip_hdr, proto) = ip_header(pkt)?;
+    if proto != PROTO_TCP || ip_hdr + TCP_MIN_HDR > pkt.len() {
+        return None;
+    }
+    let transport_hdr = tcp_header_len(pkt, ip_hdr);
+    if transport_hdr < TCP_MIN_HDR || ip_hdr + transport_hdr > pkt.len() {
+        return None;
+    }
+    Some(Layout {
+        version,
+        ip_hdr,
+        transport_hdr,
+    })
+}
+
+/// UDP paketini doğrula (IPv4 veya IPv6).
+pub fn validate_udp(pkt: &[u8]) -> Option<Layout> {
+    let (version, ip_hdr, proto) = ip_header(pkt)?;
+    if proto != PROTO_UDP || ip_hdr + UDP_HDR > pkt.len() {
+        return None;
+    }
+    Some(Layout {
+        version,
+        ip_hdr,
+        transport_hdr: UDP_HDR,
+    })
+}
+
+/// IPv4 + UDP paketini doğrula. DNS yönlendirmesi adresleri birebir
+/// yazdığı için yalnızca IPv4 ile çalışır.
 pub fn validate_ipv4_udp(pkt: &[u8]) -> Option<usize> {
-    if !is_ipv4(pkt) || ip_protocol(pkt) != 17 {
-        return None;
+    validate_udp(pkt)
+        .filter(|l| l.version == IpVersion::V4)
+        .map(|l| l.ip_hdr)
+}
+
+/// Paketin IP uzunluk alanını gerçek boyutuna göre güncelle.
+///
+/// IPv4 Total Length başlığı içerir, IPv6 Payload Length içermez.
+pub fn set_ip_length(pkt: &mut [u8], layout: Layout) {
+    let len = pkt.len();
+    match layout.version {
+        IpVersion::V4 => {
+            let bytes = (len as u16).to_be_bytes();
+            pkt[2] = bytes[0];
+            pkt[3] = bytes[1];
+        }
+        IpVersion::V6 => {
+            let bytes = ((len - IPV6_HDR) as u16).to_be_bytes();
+            pkt[4] = bytes[0];
+            pkt[5] = bytes[1];
+        }
     }
-    let ip_h = ip_header_len(pkt);
-    if ip_h + UDP_HDR > pkt.len() {
-        return None;
+}
+
+/// Hop limit / TTL yaz. IPv4'te ofset 8, IPv6'da 7.
+pub fn set_hop_limit(pkt: &mut [u8], layout: Layout, value: u8) {
+    match layout.version {
+        IpVersion::V4 => pkt[8] = value,
+        IpVersion::V6 => pkt[7] = value,
     }
-    Some(ip_h)
+}
+
+/// Sahte paketin hedefe ulaşmasını engellemek için checksum'ı boz.
+///
+/// IPv6'da başlık checksum'ı yoktur — IPv4'teki ofsetleri körlemesine
+/// bozmak kaynak adresi bozardı. Bunun yerine TCP checksum'ı bozuluyor;
+/// paket yine uç nokta tarafından atılır.
+pub fn corrupt_checksum(pkt: &mut [u8], layout: Layout) {
+    match layout.version {
+        IpVersion::V4 => {
+            pkt[10] ^= 0xFF;
+            pkt[11] ^= 0xFF;
+        }
+        IpVersion::V6 => {
+            let c = layout.ip_hdr + 16;
+            pkt[c] ^= 0xFF;
+            pkt[c + 1] ^= 0xFF;
+        }
+    }
 }
 
 /// TCP başlık uzunluğu (Data Offset alanı × 4)
@@ -330,13 +440,8 @@ pub fn extract_host(payload: &[u8]) -> Option<String> {
 }
 
 /// TCP segmentini ikiye böl. (pkt1, pkt2) döndürür.
-pub fn split_segment(
-    pkt: &[u8],
-    ip_hdr_len: usize,
-    tcp_hdr_len: usize,
-    split_at: usize,
-) -> (Vec<u8>, Vec<u8>) {
-    let hdr_total = ip_hdr_len + tcp_hdr_len;
+pub fn split_segment(pkt: &[u8], layout: Layout, split_at: usize) -> (Vec<u8>, Vec<u8>) {
+    let hdr_total = layout.payload_offset();
     let payload = &pkt[hdr_total..];
 
     let split_at = split_at.min(payload.len().saturating_sub(1)).max(1);
@@ -345,20 +450,20 @@ pub fn split_segment(
     let mut pkt1 = Vec::with_capacity(hdr_total + split_at);
     pkt1.extend_from_slice(&pkt[..hdr_total]);
     pkt1.extend_from_slice(&payload[..split_at]);
-    set_ip_total_length(&mut pkt1, (hdr_total + split_at) as u16);
-    clear_psh(&mut pkt1, ip_hdr_len);
+    set_ip_length(&mut pkt1, layout);
+    clear_psh(&mut pkt1, layout.ip_hdr);
 
     // Paket 2: başlıklar + payload[split_at..]
     let remaining = payload.len() - split_at;
     let mut pkt2 = Vec::with_capacity(hdr_total + remaining);
     pkt2.extend_from_slice(&pkt[..hdr_total]);
     pkt2.extend_from_slice(&payload[split_at..]);
-    set_ip_total_length(&mut pkt2, (hdr_total + remaining) as u16);
+    set_ip_length(&mut pkt2, layout);
 
     // Paket 2'nin TCP sıra numarasını ayarla
-    let orig_seq = tcp_seq(pkt, ip_hdr_len);
+    let orig_seq = tcp_seq(pkt, layout.ip_hdr);
     let new_seq = orig_seq.wrapping_add(split_at as u32);
-    set_tcp_seq(&mut pkt2, ip_hdr_len, new_seq);
+    set_tcp_seq(&mut pkt2, layout.ip_hdr, new_seq);
 
     (pkt1, pkt2)
 }
@@ -373,9 +478,9 @@ const DECOY_HOST: &str = "www.w3.org";
 /// aralığını sahte veriyle işlemesi desenkronizasyonun çalışma koşuludur.
 /// İçerik yapısal olarak geçerli tutulur: sıfır dizisi hiçbir ayrıştırıcıyı
 /// tatmin etmez, dolayısıyla DPI onu yok sayar ve sahte paket etkisiz kalır.
-pub fn create_fake(pkt: &[u8], ip_hdr_len: usize, tcp_hdr_len: usize, seed: u64) -> Vec<u8> {
+pub fn create_fake(pkt: &[u8], layout: Layout, seed: u64) -> Vec<u8> {
     let mut fake = pkt.to_vec();
-    let hdr_total = ip_hdr_len + tcp_hdr_len;
+    let hdr_total = layout.payload_offset();
     let payload_len = fake.len() - hdr_total;
     let real = &pkt[hdr_total..];
 
@@ -570,33 +675,157 @@ mod tests {
         assert!(fake_http_request(42).is_none());
     }
 
-    fn tcp_packet_with(payload: &[u8]) -> Vec<u8> {
-        let mut pkt = vec![0u8; 40]; // 20 bayt IP + 20 bayt TCP
+    /// IPv4 + TCP paketi (20 + 20 bayt başlık)
+    fn v4_tcp_packet_with(payload: &[u8]) -> Vec<u8> {
+        let mut pkt = vec![0u8; 40];
         pkt[0] = 0x45;
-        pkt[9] = 6;
-        pkt[32] = 0x50;
+        pkt[9] = PROTO_TCP;
+        pkt[32] = 0x50; // TCP data offset = 5
         pkt.extend_from_slice(payload);
+        let total = pkt.len() as u16;
+        pkt[2..4].copy_from_slice(&total.to_be_bytes());
+        pkt
+    }
+
+    /// IPv6 + TCP paketi (40 + 20 bayt başlık)
+    fn v6_tcp_packet_with(payload: &[u8]) -> Vec<u8> {
+        let mut pkt = vec![0u8; 60];
+        pkt[0] = 0x60;
+        pkt[6] = PROTO_TCP; // Next Header
+        pkt[7] = 64; // Hop Limit
+        pkt[52] = 0x50; // TCP data offset (40 + 12)
+        pkt.extend_from_slice(payload);
+        let plen = (pkt.len() - IPV6_HDR) as u16;
+        pkt[4..6].copy_from_slice(&plen.to_be_bytes());
         pkt
     }
 
     #[test]
-    fn sahte_paket_payload_uzunlugunu_korur() {
-        let pkt = tcp_packet_with(&real_client_hello(200));
+    fn ip_surumleri_ayirt_edilir() {
+        assert_eq!(
+            validate_tcp(&v4_tcp_packet_with(b"x")),
+            Some(Layout {
+                version: IpVersion::V4,
+                ip_hdr: 20,
+                transport_hdr: 20
+            })
+        );
+        assert_eq!(
+            validate_tcp(&v6_tcp_packet_with(b"x")),
+            Some(Layout {
+                version: IpVersion::V6,
+                ip_hdr: 40,
+                transport_hdr: 20
+            })
+        );
 
-        let fake = create_fake(&pkt, 20, 20, 7);
-        assert_eq!(fake.len(), pkt.len(), "payload uzunlugu korunmali");
-        assert_eq!(&fake[..40], &pkt[..40], "basliklar degismemeli");
-        assert_eq!(extract_host(&fake[40..]).as_deref(), Some(DECOY_HOST));
-        assert_ne!(&fake[40..], &pkt[40..], "gercek payload sizmamali");
+        // IPv6 uzanti basligi (Next Header = Hop-by-Hop) desteklenmiyor;
+        // bu paketler dokunulmadan gecmeli
+        let mut ext = v6_tcp_packet_with(b"x");
+        ext[6] = 0;
+        assert!(validate_tcp(&ext).is_none());
+
+        // IPv6 basligi icin fazla kisa
+        assert!(validate_tcp(&[0x60u8; 30]).is_none());
+        // Bilinmeyen surum
+        assert!(validate_tcp(&[0x50u8; 60]).is_none());
+        assert!(validate_tcp(&[]).is_none());
+
+        // IHL alani pakete sigmayan uzunluk bildiriyor
+        let mut lying = vec![0u8; 24];
+        lying[0] = 0x4f;
+        assert!(!is_ipv4(&lying));
+        assert!(validate_tcp(&lying).is_none());
+    }
+
+    #[test]
+    fn dns_yolu_yalnizca_ipv4_kabul_eder() {
+        let mut v4 = v4_tcp_packet_with(b"x");
+        v4[9] = PROTO_UDP;
+        assert_eq!(validate_ipv4_udp(&v4), Some(20));
+
+        // IPv6 UDP reddedilmeli: yonlendirme adresleri birebir yaziyor
+        let mut v6 = v6_tcp_packet_with(b"x");
+        v6[6] = PROTO_UDP;
+        assert!(validate_udp(&v6).is_some());
+        assert!(validate_ipv4_udp(&v6).is_none());
+    }
+
+    #[test]
+    fn ipv6_uzunluk_alani_baslik_haric_yazilir() {
+        let pkt = v6_tcp_packet_with(b"abcdefghij");
+        let layout = validate_tcp(&pkt).unwrap();
+        let (p1, p2) = split_segment(&pkt, layout, 4);
+
+        assert_eq!(&p1[60..], b"abcd");
+        assert_eq!(&p2[60..], b"efghij");
+        assert_eq!(tcp_seq(&p2, 40), tcp_seq(&pkt, 40).wrapping_add(4));
+
+        // IPv6 Payload Length 40 baytlik basligi HARIC tutar.
+        // IPv4'un Total Length'i ile karistirilsa paket boyu yazilirdi.
+        for p in [&p1, &p2] {
+            let field = u16::from_be_bytes([p[4], p[5]]) as usize;
+            assert_eq!(field, p.len() - IPV6_HDR);
+            assert_ne!(field, p.len());
+        }
+    }
+
+    #[test]
+    fn ipv6_hop_limit_ve_checksum_ofsetleri() {
+        let mut pkt = v6_tcp_packet_with(b"veri");
+        let layout = validate_tcp(&pkt).unwrap();
+        let src_before = pkt[8..24].to_vec();
+
+        set_hop_limit(&mut pkt, layout, 3);
+        assert_eq!(pkt[7], 3, "IPv6 hop limit ofset 7'de");
+        assert_eq!(pkt[8], src_before[0], "ofset 8 kaynak adresin parcasi");
+
+        corrupt_checksum(&mut pkt, layout);
+        // IPv6'da baslik checksum'i yoktur; IPv4 ofsetleri korlemesine
+        // bozulsa kaynak adres bozulurdu
+        assert_eq!(&pkt[8..24], &src_before[..], "kaynak adres korunmali");
+        assert_ne!([pkt[56], pkt[57]], [0, 0], "TCP checksum bozulmali");
+    }
+
+    #[test]
+    fn ipv4_ofsetleri_korunur() {
+        let mut pkt = v4_tcp_packet_with(b"veri");
+        let layout = validate_tcp(&pkt).unwrap();
+
+        set_hop_limit(&mut pkt, layout, 5);
+        assert_eq!(pkt[8], 5, "IPv4 TTL ofset 8'de");
+
+        corrupt_checksum(&mut pkt, layout);
+        assert_ne!([pkt[10], pkt[11]], [0, 0], "IP checksum bozulmali");
+
+        set_ip_length(&mut pkt, layout);
+        assert_eq!(ip_total_length(&pkt) as usize, pkt.len());
+    }
+
+    #[test]
+    fn sahte_paket_payload_uzunlugunu_korur() {
+        for pkt in [
+            v4_tcp_packet_with(&real_client_hello(200)),
+            v6_tcp_packet_with(&real_client_hello(200)),
+        ] {
+            let layout = validate_tcp(&pkt).unwrap();
+            let hdr = layout.payload_offset();
+
+            let fake = create_fake(&pkt, layout, 7);
+            assert_eq!(fake.len(), pkt.len(), "payload uzunlugu korunmali");
+            assert_eq!(&fake[..hdr], &pkt[..hdr], "basliklar degismemeli");
+            assert_eq!(extract_host(&fake[hdr..]).as_deref(), Some(DECOY_HOST));
+            assert_ne!(&fake[hdr..], &pkt[hdr..], "gercek payload sizmamali");
+        }
     }
 
     #[test]
     fn taklit_sigmazsa_sifirlamaya_doner() {
         // 72 baytlik asgari ClientHello, 75 bayt isteyen taklide yetmez
-        let pkt = tcp_packet_with(&real_client_hello(0));
+        let pkt = v4_tcp_packet_with(&real_client_hello(0));
         assert_eq!(pkt.len() - 40, 72);
 
-        let fake = create_fake(&pkt, 20, 20, 7);
+        let fake = create_fake(&pkt, validate_tcp(&pkt).unwrap(), 7);
         assert_eq!(fake.len(), pkt.len());
         assert!(fake[40..].iter().all(|b| *b == 0));
     }
@@ -617,39 +846,12 @@ mod tests {
     }
 
     #[test]
-    fn ipv6_ve_bozuk_paketler_reddedilir() {
-        // IPv6 başlığı: sürüm nibble 6
-        let mut v6 = vec![0x60u8; 60];
-        v6[9] = 6;
-        assert!(!is_ipv4(&v6));
-        assert!(validate_ipv4_tcp(&v6).is_none());
-
-        // IHL alanı pakete sığmayan uzunluk bildiriyor
-        let mut lying = vec![0u8; 24];
-        lying[0] = 0x4f; // IHL=15 → 60 bayt basliK, paket 24
-        assert!(!is_ipv4(&lying));
-
-        // Geçerli IPv4 + TCP
-        let mut ok = vec![0u8; 60];
-        ok[0] = 0x45;
-        ok[9] = 6;
-        ok[32] = 0x50; // TCP data offset = 5 (20 bayt)
-        assert_eq!(validate_ipv4_tcp(&ok), Some((20, 20)));
-
-        assert!(validate_ipv4_tcp(&[]).is_none());
-        assert!(validate_ipv4_udp(&[0x45, 0, 0]).is_none());
-    }
-
-    #[test]
     fn bolme_sira_numarasini_kaydirir() {
-        let mut pkt = vec![0u8; 40];
-        pkt[0] = 0x45;
-        pkt[9] = 6;
-        pkt[32] = 0x50;
+        let mut pkt = v4_tcp_packet_with(b"abcdefghij");
         set_tcp_seq(&mut pkt, 20, 1000);
-        pkt.extend_from_slice(b"abcdefghij");
+        let layout = validate_tcp(&pkt).unwrap();
 
-        let (p1, p2) = split_segment(&pkt, 20, 20, 4);
+        let (p1, p2) = split_segment(&pkt, layout, 4);
         assert_eq!(&p1[40..], b"abcd");
         assert_eq!(&p2[40..], b"efghij");
         assert_eq!(tcp_seq(&p1, 20), 1000);
