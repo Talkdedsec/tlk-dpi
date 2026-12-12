@@ -317,11 +317,8 @@ mod tests {
     /// açmak yönetici hakkı ister, bu doğrulama istemez.
     #[test]
     fn tum_filtreler_derlenir() {
-        let wd = match WinDivertLib::load() {
-            Ok(w) => w,
-            // DLL yoksa sinanacak bir sey yok
-            Err(_) => return,
-        };
+        let wd = WinDivertLib::load_from("windivert/WinDivert.dll".as_ref())
+            .expect("windivert/ altindaki DLL yuklenmeli");
 
         // Hatali filtreyi gercekten yakaladigini once dogrula, yoksa
         // asagidaki gecisler anlamsiz olur

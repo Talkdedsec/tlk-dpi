@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## Yayınlanmadı
+## 0.2.0 (yayınlanmadı)
 
 **Eklenenler**
 
@@ -16,6 +16,9 @@
 
 **Düzeltmeler**
 
+- Güvenlik: `WinDivert.dll` artık yalnızca exe'nin klasöründen yükleniyor.
+  Önceden orada yoksa çalışma dizinine de bakılıyordu; yönetici haklarıyla
+  çalışan program oradaki yabancı bir DLL'i yükleyebilirdi.
 - Yönetici hakkı artık `net session` ile değil doğrudan Windows'a sorularak
   anlaşılıyor; "Server" hizmeti kapalıyken araç hiç açılmıyordu.
 

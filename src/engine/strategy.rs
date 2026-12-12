@@ -177,7 +177,8 @@ mod tests {
     /// Yöntem 2: sürücü checksum'ı onarmamalı, yalnızca TCP'ninki bozuk olmalı.
     #[test]
     fn bozuk_checksum_surucuye_gecerli_bayrakla_gider() {
-        let wd = WinDivertLib::load().expect("windivert/ altindaki DLL yuklenmeli");
+        let wd = WinDivertLib::load_from("windivert/WinDivert.dll".as_ref())
+            .expect("windivert/ altindaki DLL yuklenmeli");
 
         let mut v4 = vec![0u8; 40];
         v4[0] = 0x45;

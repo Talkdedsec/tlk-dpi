@@ -110,10 +110,13 @@ impl Clone for WinDivertLib {
 
 impl WinDivertLib {
     pub fn load() -> Result<Self, String> {
-        let dll_path = find_dll()?;
-        check_arch(&dll_path)?;
+        Self::load_from(&find_dll()?)
+    }
 
-        let lib = unsafe { Library::new(&dll_path) }
+    pub(super) fn load_from(dll_path: &Path) -> Result<Self, String> {
+        check_arch(dll_path)?;
+
+        let lib = unsafe { Library::new(dll_path) }
             .map_err(|e| format!("WinDivert.dll yuklenemedi ({}): {}", dll_path.display(), e))?;
 
         unsafe {
@@ -726,25 +729,17 @@ fn pe_machine(data: &[u8]) -> Option<u16> {
     Some(u16::from_le_bytes([data[pe + 4], data[pe + 5]]))
 }
 
+/// Yalnızca exe'nin klasörüne bakılır: program yönetici haklarıyla çalışır,
+/// çalışma dizinindeki yabancı bir DLL yüklenmemeli.
 fn find_dll() -> Result<PathBuf, String> {
-    // 1. Exe dizininde ara
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let path = dir.join("WinDivert.dll");
-            if path.exists() {
-                return Ok(path);
-            }
-        }
-    }
-    // 2. Çalışma dizininde ara
-    let cwd = PathBuf::from("WinDivert.dll");
-    if cwd.exists() {
-        return Ok(cwd);
-    }
-    // 3. windivert/ alt dizininde ara
-    let sub = PathBuf::from("windivert").join("WinDivert.dll");
-    if sub.exists() {
-        return Ok(sub);
+    let exe = std::env::current_exe().map_err(|e| format!("Exe yolu alinamadi: {}", e))?;
+    find_dll_in(exe.parent().unwrap_or(Path::new(".")))
+}
+
+fn find_dll_in(dir: &Path) -> Result<PathBuf, String> {
+    let path = dir.join(DLL_NAME);
+    if path.exists() {
+        return Ok(path);
     }
     Err("WinDivert.dll bulunamadi. Dosyanin exe ile ayni dizinde oldugundan emin olun.".into())
 }
@@ -771,6 +766,15 @@ mod tests {
         // PE ofseti dosya disina isaret ediyor
         fake[0x3c..0x40].copy_from_slice(&0x7000u32.to_le_bytes());
         assert_eq!(pe_machine(&fake), None);
+    }
+
+    #[test]
+    fn dll_calisma_dizininden_yuklenmez() {
+        // Testler depo kokunde kosar: eski arama windivert/WinDivert.dll'i bulurdu
+        assert!(Path::new("windivert").join(DLL_NAME).exists());
+        let empty = std::env::temp_dir().join(format!("tlk-dpi-bos-{}", std::process::id()));
+        assert!(find_dll_in(&empty).is_err());
+        assert!(find_dll_in(Path::new("windivert")).is_ok());
     }
 
     #[test]
