@@ -1,3 +1,4 @@
+use crate::lang::{self, t};
 use std::io::{stdout, Write};
 use std::sync::atomic::AtomicBool;
 
@@ -44,6 +45,7 @@ pub fn show(stop: &AtomicBool) -> Option<Settings> {
                     sel = if sel < profiles.len() - 1 { sel + 1 } else { 0 };
                 }
                 (KeyCode::Char(' '), _) => settings.quic_block = !settings.quic_block,
+                (KeyCode::Char('l' | 'L'), _) => change_lang(&mut settings),
                 (KeyCode::Enter, _) => confirm = Some(profiles[sel]),
                 (KeyCode::Char('c'), KeyModifiers::CONTROL) => return None,
                 (KeyCode::Esc, _) => return None,
@@ -70,6 +72,17 @@ pub fn show(stop: &AtomicBool) -> Option<Settings> {
     }
 }
 
+/// Dili değiştir ve hemen kaydet; yöntem seçilmeden çıkılsa da korunur.
+fn change_lang(settings: &mut Settings) {
+    let next = lang::current().other();
+    lang::set(next);
+    settings.lang = Some(next);
+    // Onaylanmamış QUIC değişikliği dosyaya sızmasın
+    let mut saved = Settings::load();
+    saved.lang = Some(next);
+    saved.save();
+}
+
 fn draw(
     out: &mut impl Write,
     profiles: &[Profile],
@@ -80,8 +93,8 @@ fn draw(
     let (tw, th) = terminal::size().unwrap_or((80, 24));
 
     // başlık(1) blank(1) ayirici(1) blank(1) ogeler(n) blank(1)
-    // ayirici(1) blank(1) aciklama(1) quic(1) blank(1) ipucu(1)
-    let total_lines = profiles.len() + 11;
+    // ayirici(1) blank(1) aciklama(1) blank(1) quic(1) dil(1) blank(1) ipucu(1)
+    let total_lines = profiles.len() + 13;
 
     execute!(out, terminal::Clear(ClearType::All)).ok();
 
@@ -122,7 +135,7 @@ fn draw(
         } else {
             format!("    {}  {}", i + 1, p.name())
         };
-        let marker = if saved == *p { "son" } else { "" };
+        let marker = if saved == *p { t("son", "last") } else { "" };
         let gap = CW.saturating_sub(label.chars().count() + marker.chars().count() + 2);
 
         queue!(out, cursor::MoveTo(0, y), Print(&pad)).ok();
@@ -157,34 +170,39 @@ fn draw(
         ResetColor,
     )
     .ok();
-    y += 1;
-
-    // ── QUIC anahtarı ──
-    let state = if settings.quic_block {
-        "acik"
-    } else {
-        "kapali"
-    };
-    let label = "  QUIC engelle";
-    let gap = CW.saturating_sub(label.chars().count() + state.chars().count() + 2);
-    queue!(
-        out,
-        cursor::MoveTo(0, y),
-        Print(&pad),
-        SetForegroundColor(style::MID),
-        Print(label),
-        Print(" ".repeat(gap)),
-        SetForegroundColor(if settings.quic_block {
-            style::BRIGHT
-        } else {
-            style::DIM
-        }),
-        Print(state),
-        Print("  "),
-        ResetColor,
-    )
-    .ok();
     y += 2;
+
+    // ── QUIC ve dil anahtarları ──
+    let quic = if settings.quic_block {
+        (t("açık", "on"), style::BRIGHT)
+    } else {
+        (t("kapalı", "off"), style::DIM)
+    };
+    let language = (lang::current().name(), style::BRIGHT);
+    // Dil satırı iki dilde birden: yanlış dilde açan da bulabilsin
+    let switches = [
+        ("space", t("QUIC engelle", "Block QUIC"), quic),
+        ("l", t("Dil / Language", "Language / Dil"), language),
+    ];
+    for (key, label, (state, color)) in switches {
+        let label = format!("  {:<6}{}", key, label);
+        let gap = CW.saturating_sub(label.chars().count() + state.chars().count() + 2);
+        queue!(
+            out,
+            cursor::MoveTo(0, y),
+            Print(&pad),
+            SetForegroundColor(style::MID),
+            Print(label),
+            Print(" ".repeat(gap)),
+            SetForegroundColor(color),
+            Print(state),
+            Print("  "),
+            ResetColor,
+        )
+        .ok();
+        y += 1;
+    }
+    y += 1;
 
     // ── Klavye ipuçları ──
     queue!(
@@ -192,7 +210,10 @@ fn draw(
         cursor::MoveTo(0, y),
         Print(&pad),
         SetForegroundColor(style::DIM),
-        Print("  \u{2191}\u{2193} sec \u{00b7} enter onayla \u{00b7} space QUIC \u{00b7} q cik"),
+        Print(t(
+            "  \u{2191}\u{2193} seç \u{00b7} enter onayla \u{00b7} q çık",
+            "  \u{2191}\u{2193} select \u{00b7} enter confirm \u{00b7} q quit"
+        )),
         ResetColor,
     )
     .ok();
@@ -239,7 +260,10 @@ fn draw_compact(out: &mut impl Write, profiles: &[Profile], sel: usize) {
         out,
         cursor::MoveTo(0, (profiles.len() + 2) as u16),
         SetForegroundColor(style::DIM),
-        Print("\u{2191}\u{2193} sec  enter onayla  q cik"),
+        Print(t(
+            "\u{2191}\u{2193} seç  enter onayla  l English  q çık",
+            "\u{2191}\u{2193} select  enter confirm  l Türkçe  q quit"
+        )),
         ResetColor,
     )
     .ok();
@@ -250,6 +274,7 @@ fn draw_compact(out: &mut impl Write, profiles: &[Profile], sel: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang::Lang;
     use crate::ui::{drawn_rows, visible_lines};
 
     fn render(settings: &Settings) -> Vec<u8> {
@@ -266,7 +291,7 @@ mod tests {
         let span = rows.iter().max().unwrap() - rows.iter().min().unwrap() + 1;
         assert_eq!(
             span as usize,
-            Profile::all().len() + 11,
+            Profile::all().len() + 13,
             "total_lines cizilen araliktan farkli"
         );
     }
@@ -274,7 +299,11 @@ mod tests {
     /// Açıklamalar pad_to ile kesilir; CW daralırsa sessizce kırpılırlar.
     #[test]
     fn aciklamalar_sigar() {
-        for p in Profile::all() {
+        for (lang, p) in [Lang::Tr, Lang::En]
+            .into_iter()
+            .flat_map(|l| Profile::all().iter().map(move |p| (l, p)))
+        {
+            lang::set(lang);
             let needed = 2 + p.description().chars().count();
             assert!(
                 needed <= CW,
@@ -292,7 +321,7 @@ mod tests {
     fn quic_durumu_ve_son_isareti_gorunur() {
         let acik = visible_lines(&render(&Settings::default())).join("\n");
         assert!(acik.contains("QUIC engelle"));
-        assert!(acik.contains("acik"));
+        assert!(acik.contains("açık"));
         assert!(acik.contains("son"), "son kullanilan yontem isaretlenmeli");
         assert!(acik.contains(VERSION));
 
@@ -301,6 +330,22 @@ mod tests {
             ..Default::default()
         };
         let kapali = visible_lines(&render(&kapali_cfg)).join("\n");
-        assert!(kapali.contains("kapali"));
+        assert!(kapali.contains("kapalı"));
+    }
+
+    #[test]
+    fn ingilizce_menude_turkce_kalmaz() {
+        lang::set(Lang::En);
+        let text = visible_lines(&render(&Settings::default())).join("\n");
+        for word in [
+            "Standard (Recommended)",
+            "Block QUIC",
+            "English",
+            "last",
+            "q quit",
+        ] {
+            assert!(text.contains(word), "{} yok:\n{}", word, text);
+        }
+        assert!(!text.contains(|c| "çğıöşüÇĞİÖŞÜ".contains(c)), "{}", text);
     }
 }

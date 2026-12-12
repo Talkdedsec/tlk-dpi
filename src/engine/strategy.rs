@@ -3,6 +3,7 @@ use crate::config::Profile;
 use crate::engine::packet::{self, Layout};
 use crate::engine::stats::Stats;
 use crate::engine::windivert::{WinDivertAddress, WinDivertHandle, WinDivertLib};
+use crate::lang::t;
 
 /// Yakalanan TCP veri paketini profile göre işle ve gönder.
 pub fn process_packet(
@@ -85,7 +86,7 @@ pub fn process_packet(
     if should_split {
         Stats::bump(&stats.split);
         if let Some(host) = host {
-            stats.record("bolme", host);
+            stats.record(t("bölme", "split"), host);
         }
 
         let (pkt1, pkt2) = packet::split_segment(buf, layout, split_pos);
@@ -109,7 +110,7 @@ pub fn process_packet(
             Stats::bump(&stats.fake);
             send_fake(wd, handle, buf, layout, addr, profile, seed);
             if let Some(host) = host {
-                stats.record("sahte", host);
+                stats.record(t("sahte", "fake"), host);
             }
         }
         let _ = wd.send(handle, buf, addr);

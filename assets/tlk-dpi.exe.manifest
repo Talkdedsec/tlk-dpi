@@ -6,7 +6,7 @@
     name="Talkdedsec.tlk-dpi"
     type="win32"
   />
-  <description>tlk-dpi - DPI asma araci</description>
+  <description>tlk-dpi - DPI bypass tool</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

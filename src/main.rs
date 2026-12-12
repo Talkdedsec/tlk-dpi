@@ -1,3 +1,8 @@
+use crate::lang::t;
+// Makrolari oteki moduller kullanir, once gelmeli
+#[macro_use]
+mod lang;
+
 mod blocklist;
 mod config;
 mod engine;
@@ -13,6 +18,7 @@ use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    lang::set(config::Settings::load().lang());
 
     if args.len() < 2 {
         interactive_mode(false);
@@ -41,12 +47,19 @@ fn main() {
                     }
                     "run" => service::run(),
                     _ => {
-                        eprintln!("Bilinmeyen service komutu: {}", args[2]);
+                        errln!(
+                            "Bilinmeyen service komutu: {}",
+                            "Unknown service command: {}",
+                            args[2]
+                        );
                         process::exit(1);
                     }
                 }
             } else {
-                eprintln!("Kullanim: tlk-dpi service [install|remove]");
+                errln!(
+                    "Kullanım: tlk-dpi service [install|remove]",
+                    "Usage: tlk-dpi service [install|remove]"
+                );
                 process::exit(1);
             }
         }
@@ -54,7 +67,7 @@ fn main() {
         "test" | "dogrula" => diagnose_mode(),
         "--help" | "-h" | "help" | "yardim" => print_help(),
         _ => {
-            eprintln!("Bilinmeyen komut: {}", args[1]);
+            errln!("Bilinmeyen komut: {}", "Unknown command: {}", args[1]);
             print_help();
             process::exit(1);
         }
@@ -72,8 +85,14 @@ enum Outcome {
 
 fn interactive_mode(open_menu_first: bool) {
     if !is_admin() {
-        eprintln!("  tlk-dpi yonetici haklari gerektirir.");
-        eprintln!("  Sag tik \u{2192} Yonetici olarak calistir");
+        errln!(
+            "  tlk-dpi yönetici hakları gerektirir.",
+            "  tlk-dpi needs administrator rights."
+        );
+        errln!(
+            "  Sağ tık \u{2192} Yönetici olarak çalıştır",
+            "  Right-click \u{2192} Run as administrator"
+        );
         ui::hold_console();
         process::exit(1);
     }
@@ -151,9 +170,10 @@ fn interactive_mode(open_menu_first: bool) {
             split,
         } => {
             println!();
-            println!("  \u{25b8} Durduruldu.");
-            println!(
-                "  \u{25b8} Sure {}  \u{00b7}  paket {}  \u{00b7}  bolme {}",
+            outln!("  \u{25b8} Durduruldu.", "  \u{25b8} Stopped.");
+            outln!(
+                "  \u{25b8} Süre {}  \u{00b7}  paket {}  \u{00b7}  bölme {}",
+                "  \u{25b8} Uptime {}  \u{00b7}  packets {}  \u{00b7}  splits {}",
                 ui::clock(secs),
                 ui::group(packets),
                 ui::group(split)
@@ -163,7 +183,7 @@ fn interactive_mode(open_menu_first: bool) {
         }
         Outcome::Failed(msg) => {
             eprintln!();
-            eprintln!("  Baslatilamadi: {}", msg);
+            errln!("  Başlatılamadı: {}", "  Could not start: {}", msg);
             maybe_print_dll_hint(&msg);
             // Kullanici hatayi sorun ekraninda gordu ve cikmayi secti
             process::exit(1);
@@ -176,7 +196,10 @@ fn interactive_mode(open_menu_first: bool) {
 /// Dış None: kullanıcı çıktı. İç None: kilit kurulamadı, koruma olmadan
 /// devam edilir (bir mutex hatası yüzünden aracı çalıştırmamak yanlış olur).
 fn acquire_or_take_over() -> Option<Option<instance::Lock>> {
-    let mut detail = "Iki ornek paketleri iki kez isler ve baglantilari bozar.";
+    let mut detail = t(
+        "İki örnek paketleri iki kez işler ve bağlantıları bozar.",
+        "Two copies would process every packet twice and break connections.",
+    );
     loop {
         match instance::acquire() {
             instance::Acquired::Held(lock) => return Some(Some(lock)),
@@ -185,14 +208,29 @@ fn acquire_or_take_over() -> Option<Option<instance::Lock>> {
         }
 
         let _guard = ui::TermGuard::enter();
-        let options = ["Calisani durdur ve devam et", "Cik"];
+        let options = [
+            t(
+                "Çalışanı durdur ve devam et",
+                "Stop the other one and continue",
+            ),
+            t("Çık", "Quit"),
+        ];
         // Kilit henüz bizde değil: bu ekranı durduracak bir sinyal yok
         let stop = AtomicBool::new(false);
-        if ui::problem::ask("tlk-dpi zaten calisiyor", detail, &options, &stop) != Some(0) {
+        if ui::problem::ask(
+            t("tlk-dpi zaten çalışıyor", "tlk-dpi is already running"),
+            detail,
+            &options,
+            &stop,
+        ) != Some(0)
+        {
             return None;
         }
         if !stop_running_instance() {
-            detail = "Calisan ornek durdurulamadi. Penceresini kapatip tekrar deneyin.";
+            detail = t(
+                "Çalışan örnek durdurulamadı. Penceresini kapatıp tekrar deneyin.",
+                "The running copy could not be stopped. Close its window and try again.",
+            );
         }
     }
 }
@@ -217,24 +255,43 @@ fn fix_startup_problems(stop: &AtomicBool) -> bool {
         let (title, detail, label, fix): (_, _, _, fn() -> Result<(), String>) =
             if let Err(msg) = engine::windivert::check_files() {
                 (
-                    "WinDivert dosyalari eksik ya da bozuk",
+                    t(
+                        "WinDivert dosyaları eksik ya da bozuk",
+                        "WinDivert files are missing or damaged",
+                    ),
                     msg,
-                    "Dosyalari onar ve devam et",
+                    t(
+                        "Dosyaları onar ve devam et",
+                        "Repair the files and continue",
+                    ),
                     engine::windivert::restore_files,
                 )
             } else if config::Settings::is_broken() {
                 (
-                    "Ayar dosyasi okunamiyor",
-                    "Eski dosya config.json.bozuk adiyla saklanir.".to_string(),
-                    "Standart ayarlara don ve devam et",
-                    || config::Settings::reset().map_err(|e| format!("Sifirlanamadi: {}", e)),
+                    t(
+                        "Ayar dosyası okunamıyor",
+                        "The settings file cannot be read",
+                    ),
+                    t(
+                        "Eski dosya config.json.bozuk adıyla saklanır.",
+                        "The old file is kept as config.json.bozuk.",
+                    )
+                    .to_string(),
+                    t(
+                        "Standart ayarlara dön ve devam et",
+                        "Go back to Standard settings and continue",
+                    ),
+                    || {
+                        config::Settings::reset()
+                            .map_err(|e| trf!("Sıfırlanamadı: {}", "Could not reset: {}", e))
+                    },
                 )
             } else {
                 return true;
             };
 
         let detail = fix_error.take().unwrap_or(detail);
-        if ui::problem::ask(title, &detail, &[label, "Cik"], stop) != Some(0) {
+        if ui::problem::ask(title, &detail, &[label, t("Çık", "Quit")], stop) != Some(0) {
             return false;
         }
         fix_error = fix().err();
@@ -243,14 +300,17 @@ fn fix_startup_problems(stop: &AtomicBool) -> bool {
 
 /// Motor başlamadı ya da çalışırken durdu: tekrar denensin mi?
 fn retry_after_failure(msg: &str, stop: &AtomicBool) -> bool {
-    let mut options = vec!["Tekrar dene"];
+    let mut options = vec![t("Tekrar dene", "Try again")];
     // Anti-cheat açıkken sürücüyü sıfırlamak işe yaramaz, oyunun kapanması gerekir
     if engine::windivert::active_anticheat_drivers().is_empty() {
-        options.push("WinDivert surucusunu sifirla ve tekrar dene");
+        options.push(t(
+            "WinDivert sürücüsünü sıfırla ve tekrar dene",
+            "Reset the WinDivert driver and try again",
+        ));
     }
-    options.push("Cik");
+    options.push(t("Çık", "Quit"));
 
-    match ui::problem::ask("Baslatilamadi", msg, &options, stop) {
+    match ui::problem::ask(t("Başlatılamadı", "Could not start"), msg, &options, stop) {
         Some(0) => true,
         Some(1) if options.len() == 3 => {
             engine::windivert::cleanup_stale_driver();
@@ -262,10 +322,19 @@ fn retry_after_failure(msg: &str, stop: &AtomicBool) -> bool {
 
 fn report_already_running() {
     eprintln!();
-    eprintln!("  tlk-dpi zaten calisiyor.");
-    eprintln!("  Iki ornek paketleri iki kez isler ve baglantilari bozar.");
+    errln!(
+        "  tlk-dpi zaten çalışıyor.",
+        "  tlk-dpi is already running."
+    );
+    errln!(
+        "  İki örnek paketleri iki kez işler ve bağlantıları bozar.",
+        "  Two copies would process every packet twice and break connections."
+    );
     eprintln!();
-    eprintln!("  Calisan ornegi durdurmak icin: tlk-dpi stop");
+    errln!(
+        "  Çalışan örneği durdurmak için: tlk-dpi stop",
+        "  To stop the running copy: tlk-dpi stop"
+    );
     eprintln!();
     ui::hold_console();
 }
@@ -328,7 +397,10 @@ fn run_with_dashboard(
 
 fn start_mode(method: Option<usize>) {
     if !is_admin() {
-        eprintln!("  tlk-dpi yonetici haklari gerektirir.");
+        errln!(
+            "  tlk-dpi yönetici hakları gerektirir.",
+            "  tlk-dpi needs administrator rights."
+        );
         ui::hold_console();
         process::exit(1);
     }
@@ -345,7 +417,11 @@ fn start_mode(method: Option<usize>) {
     let mut settings = config::Settings::load();
     if let Some(n) = method {
         if config::Profile::from_index(n).is_none() {
-            eprintln!("Gecersiz yontem numarasi: {}", n);
+            errln!(
+                "Geçersiz yöntem numarası: {}",
+                "Invalid method number: {}",
+                n
+            );
             process::exit(1);
         }
         settings.method = n;
@@ -361,14 +437,19 @@ fn start_plain(settings: &config::Settings) {
 
     println!();
     println!("  \u{25b8} tlk-dpi");
-    println!("  \u{25b8} Yontem: {}", profile.name());
+    outln!(
+        "  \u{25b8} Yöntem: {}",
+        "  \u{25b8} Method: {}",
+        profile.name()
+    );
     println!("  \u{25b8} {}", profile.description());
-    println!(
+    outln!(
         "  \u{25b8} QUIC engelle: {}",
+        "  \u{25b8} Block QUIC: {}",
         if settings.quic_block {
-            "acik"
+            t("açık", "on")
         } else {
-            "kapali"
+            t("kapalı", "off")
         }
     );
     println!();
@@ -376,7 +457,7 @@ fn start_plain(settings: &config::Settings) {
     let engine = match engine::Engine::new(settings) {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("  Baslatilamadi: {}", e);
+            errln!("  Başlatılamadı: {}", "  Could not start: {}", e);
             maybe_print_dll_hint(&e);
             ui::hold_console();
             process::exit(1);
@@ -390,8 +471,14 @@ fn start_plain(settings: &config::Settings) {
     instance::listen_for_stop(move || remote.trigger());
     ctrlc::set_handler(move || token.trigger()).ok();
 
-    println!("  \u{25b8} Aktif. Durdurmak icin Ctrl+C");
-    println!("  \u{25b8} Bu pencereyi kapatmak da durdurur.");
+    outln!(
+        "  \u{25b8} Aktif. Durdurmak için Ctrl+C",
+        "  \u{25b8} Active. Press Ctrl+C to stop"
+    );
+    outln!(
+        "  \u{25b8} Bu pencereyi kapatmak da durdurur.",
+        "  \u{25b8} Closing this window stops it too."
+    );
     println!();
 
     let done = Arc::new(AtomicBool::new(false));
@@ -404,12 +491,13 @@ fn start_plain(settings: &config::Settings) {
     eprintln!();
 
     if let Err(msg) = result {
-        eprintln!("  Hata: {}", msg);
+        errln!("  Hata: {}", "  Error: {}", msg);
         process::exit(1);
     }
 
-    println!(
-        "  \u{25b8} Durduruldu. Islenen paket: {}",
+    outln!(
+        "  \u{25b8} Durduruldu. İşlenen paket: {}",
+        "  \u{25b8} Stopped. Packets processed: {}",
         ui::group(stats.get(&stats.packets))
     );
 }
@@ -422,8 +510,10 @@ fn spawn_reporter(
     std::thread::spawn(move || {
         while !done.load(Ordering::Relaxed) {
             eprint!(
-                "\r  \u{25b8} paket {}  bolme {}  dns {}  quic {}   ",
+                "\r  \u{25b8} {} {}  {} {}  dns {}  quic {}   ",
+                t("paket", "packets"),
                 ui::group(stats.get(&stats.packets)),
+                t("bölme", "split"),
                 ui::group(stats.get(&stats.split)),
                 ui::group(stats.get(&stats.dns)),
                 ui::group(stats.get(&stats.quic))
@@ -437,9 +527,15 @@ fn spawn_reporter(
 /// adlandırılmış olayı dinlediği için ikisi için de çalışır.
 fn stop_mode() {
     if request_stop() {
-        println!("  \u{2713} Durdurma sinyali gonderildi.");
+        outln!(
+            "  \u{2713} Durdurma sinyali gönderildi.",
+            "  \u{2713} Stop signal sent."
+        );
     } else {
-        eprintln!("  Calisan tlk-dpi bulunamadi.");
+        errln!(
+            "  Çalışan tlk-dpi bulunamadı.",
+            "  No running tlk-dpi found."
+        );
     }
 }
 
@@ -453,12 +549,12 @@ fn request_stop() -> bool {
 }
 
 fn status_mode() {
-    println!("  tlk-dpi durum:");
+    outln!("  tlk-dpi durum:", "  tlk-dpi status:");
 
     if instance::is_running() {
-        println!("  \u{25b8} Calisiyor");
+        outln!("  \u{25b8} Çalışıyor", "  \u{25b8} Running");
     } else {
-        println!("  \u{25b8} Calismiyor");
+        outln!("  \u{25b8} Çalışmıyor", "  \u{25b8} Not running");
     }
 
     let output = std::process::Command::new("sc")
@@ -468,18 +564,34 @@ fn status_mode() {
         Ok(o) if o.status.success() => {
             let text = String::from_utf8_lossy(&o.stdout);
             if text.contains("RUNNING") {
-                println!("  \u{25b8} Hizmet: Calisiyor");
+                outln!(
+                    "  \u{25b8} Hizmet: Çalışıyor",
+                    "  \u{25b8} Service: running"
+                );
             } else if text.contains("STOPPED") {
-                println!("  \u{25b8} Hizmet: Durdurulmus");
+                outln!(
+                    "  \u{25b8} Hizmet: Durdurulmuş",
+                    "  \u{25b8} Service: stopped"
+                );
             } else {
-                println!("  \u{25b8} Hizmet durumu bilinmiyor");
+                outln!(
+                    "  \u{25b8} Hizmet durumu bilinmiyor",
+                    "  \u{25b8} Service state unknown"
+                );
             }
         }
-        _ => println!("  \u{25b8} Hizmet kurulu degil."),
+        _ => outln!(
+            "  \u{25b8} Hizmet kurulu değil.",
+            "  \u{25b8} Service not installed."
+        ),
     }
 
     if let Some(profile) = config::Profile::load_saved() {
-        println!("  \u{25b8} Son yontem: {}", profile.name());
+        outln!(
+            "  \u{25b8} Son yöntem: {}",
+            "  \u{25b8} Last method: {}",
+            profile.name()
+        );
     }
 }
 
@@ -488,25 +600,47 @@ fn diagnose_mode() {
     let settings = config::Settings::load();
 
     println!();
-    println!("  tlk-dpi {} \u{2014} dogrulama", ui::VERSION);
+    outln!(
+        "  tlk-dpi {} \u{2014} doğrulama",
+        "  tlk-dpi {} \u{2014} setup check",
+        ui::VERSION
+    );
     println!();
-    println!(
-        "  {} Yonetici haklari",
+    outln!(
+        "  {} Yönetici hakları",
+        "  {} Administrator rights",
         if is_admin() { "\u{2713}" } else { "\u{2717}" }
     );
     if !is_admin() {
-        println!("    WinDivert surucusu yonetici olmadan acilamaz.");
+        outln!(
+            "    WinDivert sürücüsü yönetici olmadan açılamaz.",
+            "    The WinDivert driver cannot be opened without them."
+        );
     }
 
     let list = blocklist::Blocklist::load();
-    println!("  \u{25b8} Liste: {}", blocklist::path().display());
+    outln!(
+        "  \u{25b8} Liste: {}",
+        "  \u{25b8} List: {}",
+        blocklist::path().display()
+    );
     if list.is_empty() {
-        println!("    Yok ya da bos \u{2014} her istek islenir.");
-        println!("    Yalnizca belirli alanlara dokunmak icin bu dosyaya");
-        println!("    satir basina bir alan adi yazin (# yorum, *. joker).");
+        outln!(
+            "    Yok ya da boş \u{2014} her istek işlenir.",
+            "    Missing or empty \u{2014} every request is processed."
+        );
+        outln!(
+            "    Yalnızca belirli alanlara dokunmak için bu dosyaya",
+            "    To touch only some domains, put one domain per line"
+        );
+        outln!(
+            "    satır başına bir alan adı yazın (# yorum, *. joker).",
+            "    in this file (# comment, *. wildcard)."
+        );
     } else {
-        println!(
-            "    {} alan \u{2014} yalnizca bunlara mudahale edilir.",
+        outln!(
+            "    {} alan \u{2014} yalnızca bunlara müdahale edilir.",
+            "    {} domains \u{2014} only these are touched.",
             list.len()
         );
     }
@@ -525,9 +659,12 @@ fn diagnose_mode() {
 
     println!();
     if failed || !is_admin() {
-        println!("  Motor bu haliyle baslamaz.");
+        outln!(
+            "  Motor bu hâliyle başlamaz.",
+            "  The engine cannot start like this."
+        );
     } else {
-        println!("  Her sey hazir.");
+        outln!("  Her şey hazır.", "  All ready.");
     }
     println!();
     ui::hold_console();
@@ -536,34 +673,67 @@ fn diagnose_mode() {
 fn needs_dll_hint(msg: &str) -> bool {
     msg.contains("WinDivert.dll")
         || msg.contains("WinDivert64.sys")
-        || msg.contains("bulunamadi")
-        || msg.contains("yuklenemedi")
-        || msg.contains("(kod 2)")
-        || msg.contains("(kod 126)")
+        || msg.contains(t("bulunamadı", "not found"))
+        || msg.contains(t("(kod 2)", "(code 2)"))
+        || msg.contains(t("(kod 126)", "(code 126)"))
 }
 
 fn maybe_print_dll_hint(msg: &str) {
     if needs_dll_hint(msg) {
         eprintln!();
-        eprintln!("  WinDivert.dll ve WinDivert64.sys dosyalarinin");
-        eprintln!("  exe ile ayni klasorde oldugundan emin olun.");
+        errln!(
+            "  WinDivert.dll ve WinDivert64.sys dosyalarının",
+            "  Make sure WinDivert.dll and WinDivert64.sys"
+        );
+        errln!(
+            "  exe ile aynı klasörde olduğundan emin olun.",
+            "  are in the same folder as the exe."
+        );
     }
 }
 
 fn print_help() {
-    println!("  tlk-dpi {} - DPI asma araci", ui::VERSION);
+    outln!(
+        "  tlk-dpi {} - DPI aşma aracı",
+        "  tlk-dpi {} - DPI bypass tool",
+        ui::VERSION
+    );
     println!();
-    println!("  Kullanim:");
-    println!("    tlk-dpi              Dogrudan baslat (kayitli/Standart yontem)");
-    println!("    tlk-dpi menu         Yontem secim menusu");
-    println!("    tlk-dpi start [-m N] Konsol modunda baslat (N: 1-7)");
-    println!("    tlk-dpi stop         Durdur");
-    println!("    tlk-dpi status       Durum goster");
-    println!("    tlk-dpi test         Kurulumu dogrula");
-    println!("    tlk-dpi service install  Hizmet kur (acilista baslar)");
-    println!("    tlk-dpi service remove   Hizmeti kaldir");
+    outln!("  Kullanım:", "  Usage:");
+    outln!(
+        "    tlk-dpi                  Doğrudan başlat (kayıtlı/Standart yöntem)",
+        "    tlk-dpi                  Start right away (saved/Standard method)"
+    );
+    outln!(
+        "    tlk-dpi menu             Yöntem ve dil menüsü",
+        "    tlk-dpi menu             Method and language menu"
+    );
+    outln!(
+        "    tlk-dpi start [-m N]     Konsol modunda başlat (N: 1-7)",
+        "    tlk-dpi start [-m N]     Start in plain console mode (N: 1-7)"
+    );
+    outln!(
+        "    tlk-dpi stop             Durdur",
+        "    tlk-dpi stop             Stop"
+    );
+    outln!(
+        "    tlk-dpi status           Durum göster",
+        "    tlk-dpi status           Show the state"
+    );
+    outln!(
+        "    tlk-dpi test             Kurulumu doğrula",
+        "    tlk-dpi test             Check the setup"
+    );
+    outln!(
+        "    tlk-dpi service install  Hizmet kur (açılışta başlar)",
+        "    tlk-dpi service install  Install as a service (starts with Windows)"
+    );
+    outln!(
+        "    tlk-dpi service remove   Hizmeti kaldır",
+        "    tlk-dpi service remove   Remove the service"
+    );
     println!();
-    println!("  Yontemler:");
+    outln!("  Yöntemler:", "  Methods:");
     for p in config::Profile::all() {
         println!("    {}. {}", p.index(), p.name());
     }
@@ -589,20 +759,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dll_ipucu_ingilizcede_de_calisir() {
+        lang::set(lang::Lang::En);
+        assert!(needs_dll_hint("WinDivertRecv not found: os error 127"));
+        assert!(needs_dll_hint("WinDivertOpen failed (code 2): missing"));
+        assert!(!needs_dll_hint(
+            "WinDivertOpen failed (code 5): Administrator rights are needed."
+        ));
+    }
+
+    #[test]
     fn dll_ipucu_yalnizca_dosya_hatalarinda_gosterilir() {
-        assert!(needs_dll_hint("WinDivert.dll bulunamadi."));
-        assert!(needs_dll_hint("WinDivertOpen bulunamadi: symbol not found"));
+        assert!(needs_dll_hint("WinDivert.dll bulunamadı."));
+        assert!(needs_dll_hint("WinDivertOpen bulunamadı: symbol not found"));
         assert!(needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod 2): WinDivert64.sys bulunamadi"
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod 2): WinDivert64.sys bulunamadı"
         ));
         assert!(!needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod -2144206838 / FWP_E_IN_USE): Anti-cheat surucusu aktif"
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod -2144206838 / FWP_E_IN_USE): Anti-cheat sürücüsü aktif"
         ));
         assert!(!needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod -2144206839 / FWP_E_ALREADY_EXISTS): Onceki WinDivert WFP alt katmanlari temizlenmemis."
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod -2144206839 / FWP_E_ALREADY_EXISTS): Onceki WinDivert WFP alt katmanları temizlenmemis."
         ));
         assert!(!needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod 5): Yonetici haklari gerekli."
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod 5): Yonetici hakları gerekli."
         ));
     }
 }

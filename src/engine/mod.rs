@@ -1,3 +1,4 @@
+use crate::lang::t;
 pub mod dns;
 pub mod packet;
 pub mod quic;
@@ -104,30 +105,59 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
     match windivert::dll_path() {
         Ok(p) => report.push((format!("WinDivert.dll: {}", p.display()), Ok(()))),
         Err(e) => {
-            report.push(("WinDivert.dll bulunamadi".to_string(), Err(e)));
+            report.push((
+                t("WinDivert.dll bulunamadı", "WinDivert.dll not found").to_string(),
+                Err(e),
+            ));
             return report;
         }
     }
 
     let wd = match WinDivertLib::load() {
         Ok(w) => {
-            report.push(("DLL yuklendi, simgeler cozuldu".to_string(), Ok(())));
+            report.push((
+                t(
+                    "DLL yüklendi, simgeler çözüldü",
+                    "DLL loaded, symbols resolved",
+                )
+                .to_string(),
+                Ok(()),
+            ));
             w
         }
         Err(e) => {
-            report.push(("DLL yuklendi, simgeler cozuldu".to_string(), Err(e)));
+            report.push((
+                t(
+                    "DLL yüklendi, simgeler çözüldü",
+                    "DLL loaded, symbols resolved",
+                )
+                .to_string(),
+                Err(e),
+            ));
             return report;
         }
     };
 
     let anticheat = windivert::active_anticheat_drivers();
     if anticheat.is_empty() {
-        report.push(("Cakisan anti-cheat surucusu yok".to_string(), Ok(())));
+        report.push((
+            t(
+                "Çakışan anti-cheat sürücüsü yok",
+                "No conflicting anti-cheat driver",
+            )
+            .to_string(),
+            Ok(()),
+        ));
     } else {
         report.push((
-            "Cakisan anti-cheat surucusu".to_string(),
-            Err(format!(
-                "Aktif: {} \u{2014} oyun/anti-cheat kapatilmadan WinDivert acilamaz.",
+            t(
+                "Çakışan anti-cheat sürücüsü",
+                "Conflicting anti-cheat driver",
+            )
+            .to_string(),
+            Err(trf!(
+                "Aktif: {} \u{2014} oyun/anti-cheat kapatılmadan WinDivert açılamaz.",
+                "Active: {} \u{2014} WinDivert cannot open until the game/anti-cheat is closed.",
                 anticheat.join(", ")
             )),
         ));
@@ -139,7 +169,7 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
         // Filtreyi önce ayrı doğrula: WinDivertOpen yetki istediği için
         // sözdizimi hatası ile yetki hatası aksi halde ayırt edilemez.
         report.push((
-            format!("{} filtresi gecerli", name),
+            trf!("{} filtresi geçerli", "{} filter is valid", name),
             wd.compile_filter(&filter, 0),
         ));
 
@@ -153,7 +183,7 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
             }
             Err(e) => Err(e),
         };
-        report.push((format!("{} katmani acildi", name), result));
+        report.push((trf!("{} katmanı açıldı", "{} layer opened", name), result));
     }
 
     if attempted_open {

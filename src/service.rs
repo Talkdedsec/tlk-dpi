@@ -1,3 +1,4 @@
+use crate::lang::{self, t, Lang};
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -32,7 +33,11 @@ pub fn install() -> bool {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("  \u{2717} Exe yolu alinamadi: {}", e);
+            errln!(
+                "  \u{2717} Exe yolu alınamadı: {}",
+                "  \u{2717} Could not get the exe path: {}",
+                e
+            );
             return false;
         }
     };
@@ -62,50 +67,92 @@ pub fn install() -> bool {
         .output();
 
     match created {
-        Ok(o) if o.status.success() => println!("  \u{2713} Hizmet kuruldu."),
+        Ok(o) if o.status.success() => outln!(
+            "  \u{2713} Hizmet kuruldu.",
+            "  \u{2713} Service installed."
+        ),
         Ok(o) => {
             let detail = decode_oem(&o.stdout) + &decode_oem(&o.stderr);
-            eprintln!("  \u{2717} Hizmet kurulamadi: {}", detail.trim());
-            eprintln!("  Yonetici haklariyla calistirmayi deneyin.");
+            errln!(
+                "  \u{2717} Hizmet kurulamadı: {}",
+                "  \u{2717} Could not install the service: {}",
+                detail.trim()
+            );
+            errln!(
+                "  Yönetici haklarıyla çalıştırmayı deneyin.",
+                "  Try running it as administrator."
+            );
             return false;
         }
         Err(e) => {
-            eprintln!("  \u{2717} sc komutu calistirilamadi: {}", e);
+            errln!(
+                "  \u{2717} sc komutu çalıştırılamadı: {}",
+                "  \u{2717} Could not run sc: {}",
+                e
+            );
             return false;
         }
     }
 
     let _ = Command::new("sc")
-        .args(["description", SERVICE_NAME, "DPI asma hizmeti"])
+        .args([
+            "description",
+            SERVICE_NAME,
+            t("DPI aşma hizmeti", "DPI bypass service"),
+        ])
         .output();
 
-    println!("  \u{25b8} Yontem: {}", settings.profile().name());
-    println!(
+    outln!(
+        "  \u{25b8} Yöntem: {}",
+        "  \u{25b8} Method: {}",
+        settings.profile().name()
+    );
+    outln!(
         "  \u{25b8} QUIC engelle: {}",
+        "  \u{25b8} Block QUIC: {}",
         if settings.quic_block {
-            "acik"
+            t("açık", "on")
         } else {
-            "kapali"
+            t("kapalı", "off")
         }
     );
-    println!("  \u{25b8} Ayar degistirince yeniden kurun.");
-    println!("  \u{25b8} Gunluk: {}", log_path().display());
+    outln!(
+        "  \u{25b8} Ayar değiştirince yeniden kurun.",
+        "  \u{25b8} Install again after changing a setting."
+    );
+    outln!(
+        "  \u{25b8} Günlük: {}",
+        "  \u{25b8} Log: {}",
+        log_path().display()
+    );
 
     match Command::new("sc").args(["start", SERVICE_NAME]).output() {
         Ok(o) if o.status.success() => {
-            println!("  \u{2713} Hizmet baslatildi.");
+            outln!(
+                "  \u{2713} Hizmet başlatıldı.",
+                "  \u{2713} Service started."
+            );
             true
         }
         Ok(o) => {
-            eprintln!(
-                "  \u{2717} Hizmet baslatilamadi: {}",
+            errln!(
+                "  \u{2717} Hizmet başlatılamadı: {}",
+                "  \u{2717} Could not start the service: {}",
                 decode_oem(&o.stdout).trim()
             );
-            eprintln!("  Gunlugu kontrol edin: {}", log_path().display());
+            errln!(
+                "  Günlüğü kontrol edin: {}",
+                "  Check the log: {}",
+                log_path().display()
+            );
             false
         }
         Err(e) => {
-            eprintln!("  \u{2717} sc start calistirilamadi: {}", e);
+            errln!(
+                "  \u{2717} sc start çalıştırılamadı: {}",
+                "  \u{2717} Could not run sc start: {}",
+                e
+            );
             false
         }
     }
@@ -131,18 +178,26 @@ pub fn remove() -> bool {
 
     match Command::new("sc").args(["delete", SERVICE_NAME]).output() {
         Ok(o) if o.status.success() => {
-            println!("  \u{2713} Hizmet kaldirildi.");
+            outln!(
+                "  \u{2713} Hizmet kaldırıldı.",
+                "  \u{2713} Service removed."
+            );
             true
         }
         Ok(o) => {
-            eprintln!(
-                "  \u{2717} Hizmet kaldirilamadi: {}",
+            errln!(
+                "  \u{2717} Hizmet kaldırılamadı: {}",
+                "  \u{2717} Could not remove the service: {}",
                 decode_oem(&o.stdout).trim()
             );
             false
         }
         Err(e) => {
-            eprintln!("  \u{2717} sc komutu calistirilamadi: {}", e);
+            errln!(
+                "  \u{2717} sc komutu çalıştırılamadı: {}",
+                "  \u{2717} Could not run sc: {}",
+                e
+            );
             false
         }
     }
@@ -154,16 +209,26 @@ define_windows_service!(ffi_service_main, service_main);
 /// başlatıldığında çalışır; elle çağrılırsa dispatcher hata döner.
 pub fn run() {
     if let Err(e) = service_dispatcher::start(SERVICE_NAME, ffi_service_main) {
-        log(&format!("dispatcher baslatilamadi: {}", e));
-        eprintln!("Bu komut Hizmet Denetim Yoneticisi icindir.");
-        eprintln!("Elle baslatmak icin: tlk-dpi start");
+        log(&trf!(
+            "dispatcher başlatılamadı: {}",
+            "could not start the dispatcher: {}",
+            e
+        ));
+        errln!(
+            "Bu komut Hizmet Denetim Yöneticisi içindir.",
+            "This command is for the Service Control Manager."
+        );
+        errln!(
+            "Elle başlatmak için: tlk-dpi start",
+            "To start by hand: tlk-dpi start"
+        );
         std::process::exit(1);
     }
 }
 
 fn service_main(_arguments: Vec<OsString>) {
     if let Err(e) = serve() {
-        log(&format!("hizmet hatasi: {}", e));
+        log(&trf!("hizmet hatası: {}", "service error: {}", e));
     }
 }
 
@@ -211,6 +276,7 @@ fn serve() -> Result<(), windows_service::Error> {
     // liste yalnızca StartService çağrısının argümanlarını taşır.
     let args: Vec<String> = std::env::args().collect();
     let settings = parse_service_args(&args);
+    lang::set(settings.lang());
 
     // Etkilesimli bir ornek calisiyorsa hizmet baslamamali: ikisi birden
     // ayni filtrelere baglanirsa her paket iki kez islenir.
@@ -218,7 +284,10 @@ fn serve() -> Result<(), windows_service::Error> {
         instance::Acquired::Held(lock) => Some(lock),
         instance::Acquired::Unavailable => None,
         instance::Acquired::AlreadyRunning => {
-            log("baska bir tlk-dpi ornegi calisiyor, hizmet baslatilmadi");
+            log(t(
+                "başka bir tlk-dpi örneği çalışıyor, hizmet başlatılmadı",
+                "another tlk-dpi is running, service not started",
+            ));
             report(
                 ServiceState::Stopped,
                 ServiceControlAccept::empty(),
@@ -231,7 +300,11 @@ fn serve() -> Result<(), windows_service::Error> {
     let engine = match Engine::new(&settings) {
         Ok(e) => e,
         Err(msg) => {
-            log(&format!("motor baslatilamadi: {}", msg));
+            log(&trf!(
+                "motor başlatılamadı: {}",
+                "could not start the engine: {}",
+                msg
+            ));
             report(
                 ServiceState::Stopped,
                 ServiceControlAccept::empty(),
@@ -250,8 +323,9 @@ fn serve() -> Result<(), windows_service::Error> {
         *guard = Some(engine.shutdown_token());
     }
 
-    log(&format!(
-        "basladi \u{2014} yontem {}, quic engelle {}",
+    log(&trf!(
+        "başladı \u{2014} yöntem {}, quic engelle {}",
+        "started \u{2014} method {}, block quic {}",
         settings.profile().name(),
         settings.quic_block
     ));
@@ -268,11 +342,11 @@ fn serve() -> Result<(), windows_service::Error> {
     } else {
         match engine.run() {
             Ok(()) => {
-                log("durduruldu");
+                log(t("durduruldu", "stopped"));
                 ServiceExitCode::Win32(0)
             }
             Err(msg) => {
-                log(&format!("motor hatasi: {}", msg));
+                log(&trf!("motor hatası: {}", "engine error: {}", msg));
                 ServiceExitCode::Win32(1)
             }
         }
@@ -294,6 +368,9 @@ fn service_args(settings: &Settings) -> Vec<String> {
         Ipv4Addr::from(dns.addr).to_string(),
         "--dns-port".to_string(),
         dns.port.to_string(),
+        // LocalSystem kullanıcının dilini bilmez; günlük onun dilinde yazılsın
+        "--lang".to_string(),
+        settings.lang().code().to_string(),
     ];
     if !settings.quic_block {
         args.push("--no-quic".to_string());
@@ -322,6 +399,7 @@ fn parse_service_args(args: &[String]) -> Settings {
                     settings.dns_port = port;
                 }
             }
+            "--lang" => settings.lang = args.get(i + 1).and_then(|v| Lang::from_code(v)),
             "--no-quic" => settings.quic_block = false,
             _ => {}
         }
@@ -429,12 +507,14 @@ mod tests {
             quic_block: false,
             dns_server: "9.9.9.9".into(),
             dns_port: 9953,
+            lang: Some(Lang::En),
         };
         let s = parse_service_args(&service_args(&saved));
         assert_eq!(s.method, 5);
         assert!(!s.quic_block);
         assert_eq!(s.dns().addr, [9, 9, 9, 9]);
         assert_eq!(s.dns().port, 9953);
+        assert_eq!(s.lang, Some(Lang::En));
 
         // Serbest metin komut satirina sizmamali
         let dirty = Settings {

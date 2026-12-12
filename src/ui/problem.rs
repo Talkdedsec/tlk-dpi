@@ -1,5 +1,6 @@
 //! Açılışta bulunan bir sorunu, tek tuşla seçilen çözümleriyle gösteren ekran.
 
+use crate::lang::t;
 use std::io::{stdout, Write};
 use std::sync::atomic::AtomicBool;
 
@@ -140,7 +141,10 @@ fn draw(
     }
     y += 1;
 
-    let hint = "  enter uygula \u{00b7} tikla ya da numara sec \u{00b7} q cik";
+    let hint = t(
+        "  enter uygula \u{00b7} tıkla ya da numara seç \u{00b7} q çık",
+        "  enter apply \u{00b7} click or pick a number \u{00b7} q quit",
+    );
     line(out, left, y, style::DIM, hint);
     out.flush().ok();
     first

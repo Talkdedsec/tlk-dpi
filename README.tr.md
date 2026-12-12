@@ -27,10 +27,11 @@ Hesap yok, telemetri yok. VPN değildir: trafiği şifrelemez, IP adresinizi giz
 - **Sorunu çözümüyle sorar.** Eksik dosya, bozuk ayar, çalışan başka örnek ya da takılı sürücü tek tuşla giderilir.
 - **Hizmet olarak çalışır.** Tek komutla Windows açılışına eklenir, tek komutla kaldırılır.
 - **Yalnızca istediğiniz sitelere dokunur.** `liste.txt` doluyken diğer siteler olduğu gibi geçer.
+- **Türkçe ve İngilizce.** Windows'un dilini izler; menüde `l` ile değişir.
 
 | Yöntem menüsü | Durum ekranı |
 |---|---|
-| <img src="docs/assets/menu.png" width="440" alt="Yedi yöntemin ve QUIC anahtarının olduğu yöntem menüsü"> | <img src="docs/assets/status.png" width="400" alt="Yöntem, süre ve sayaçların olduğu durum ekranı, başlangıç anı"> |
+| <img src="docs/assets/menu-tr.png" width="440" alt="Yedi yöntemin, QUIC ve dil anahtarlarının olduğu yöntem menüsü"> | <img src="docs/assets/status-tr.png" width="400" alt="Yöntem, süre ve sayaçların olduğu durum ekranı, başlangıç anı"> |
 
 ## Kurulum
 
@@ -41,13 +42,13 @@ Hesap yok, telemetri yok. VPN değildir: trafiği şifrelemez, IP adresinizi giz
 Exe kod imzalı değildir, SmartScreen uyarısı çıkabilir: "Ek bilgi", sonra "Yine de çalıştır". Antivirüsler de paketleri
 değiştiren bir sürücü taşıdığı için uyarabilir. Güvenmek istemiyorsanız [kaynaktan derleyin](#kaynaktan-derleme).
 
-64 bit Windows 10 ya da 11 gerekir. Kurulumu doğrulamak için yönetici terminalinde `tlk-dpi test` çalıştırın; hiç ✗ çıkmamalı, sonda `Her sey hazir` yazmalıdır.
+64 bit Windows 10 ya da 11 gerekir. Kurulumu doğrulamak için yönetici terminalinde `tlk-dpi test` çalıştırın; hiç ✗ çıkmamalı, sonda `Her şey hazır.` yazmalıdır.
 
 ## Kullanım
 
 ```
 tlk-dpi                  Doğrudan başlat + canlı durum ekranı
-tlk-dpi menu             Önce yöntem menüsünü aç
+tlk-dpi menu             Önce yöntem ve dil menüsünü aç
 tlk-dpi start [-m N]     Doğrudan başlat (N: 1-7)
 tlk-dpi stop             Çalışan örneği durdur
 tlk-dpi status           Durum göster
@@ -64,7 +65,7 @@ yöntem seçerseniz o kaydedilir ve siz değiştirene kadar her açılışta kul
 
 ### Açılış kontrolü
 
-<img src="docs/assets/problem.png" width="560" alt="Okunamayan ayar dosyası için iki seçenekli açılış kontrolü ekranı">
+<img src="docs/assets/problem-tr.png" width="560" alt="Okunamayan ayar dosyası için iki seçenekli açılış kontrolü ekranı">
 
 Açılışta bir sorun bulunursa çözümüyle birlikte sorulur. `enter` önerilen
 çözümü uygular; numara tuşu ya da fare tıklaması da seçer.
@@ -86,12 +87,14 @@ da durdurur.
 | `↑` `↓` / `j` `k` | Yöntem seç | — |
 | `1`–`7` | Yöntemi seç ve başlat | — |
 | `space` | QUIC engellemeyi aç/kapat | — |
+| `l` | Türkçe ile İngilizce arasında geç | — |
 | `enter` | Onayla | — |
-| `m` | — | Yöntem menüsünü aç |
+| `m` | — | Yöntem ve dil menüsünü aç |
 | `q` / `Esc` / `Ctrl+C` | Çık | Durdur |
 
 Seçilen yöntem ve QUIC ayarı kaydedilir; menü bir dahaki açılışta son
 kullanılan yöntemin üzerinde başlar ve onu `son` etiketiyle işaretler.
+Dil, `l` tuşuna basınca hemen kaydedilir.
 
 ## Yöntemler
 
@@ -157,7 +160,8 @@ elle de düzenlenebilir.
   "method": 1,
   "quic_block": true,
   "dns_server": "77.88.8.8",
-  "dns_port": 1253
+  "dns_port": 1253,
+  "lang": "tr"
 }
 ```
 
@@ -167,6 +171,7 @@ elle de düzenlenebilir.
 | `quic_block` | QUIC Initial paketlerini düşür |
 | `dns_server` | Alternatif DNS sunucusu (IPv4). Boş ya da geçersizse varsayılana düşer |
 | `dns_port` | DNS portu |
+| `lang` | `tr` ya da `en`. Yazılmamışsa Windows'un dili kullanılır |
 
 ### Alan adı listesi
 
@@ -177,7 +182,7 @@ işleme yükünü kaldırır ve bölmeye iyi tepki vermeyen sunucularda sorunsuz
 siteleri bozmayı engeller.
 
 ```
-# satir basina bir alan adi, # ile yorum
+# satır başına bir alan adı, # ile yorum
 example.com
 *.cdn.example.net
 ```
@@ -214,11 +219,11 @@ yazabildiği bir yerde tutun.
 birlikte ekranda kalır (bkz. [Açılış kontrolü](#açılış-kontrolü)). Yine de
 göremiyorsanız yönetici olarak açılmış bir terminalden çalıştırın.
 
-**`WinDivert.dll mimarisi uyusmuyor`.** WinDivert paketinde x86 ve x64
+**`WinDivert.dll mimarisi uyuşmuyor`.** WinDivert paketinde x86 ve x64
 DLL'lerinin adı aynıdır; x86 olanı 64-bit exe ile yüklenmez. Paketin x64
 (ya da `x86_64`) klasöründeki `WinDivert.dll` dosyasını kullanın.
 
-**`WinDivertOpen basarisiz`** — kodlar ve anlamları:
+**`WinDivertOpen başarısız`** — kodlar ve anlamları:
 
 | Kod | Anlamı |
 |---|---|
@@ -232,7 +237,7 @@ DLL'lerinin adı aynıdır; x86 olanı 64-bit exe ile yüklenmez. Paketin x64
 | 1072 | Önceki sürücü silinme aşamasında — yeniden başlatın |
 | 654, 1725, 1753 | Sürücü yanıt vermiyor ya da eski sürüm yüklü — yeniden başlatın |
 
-**`tlk-dpi zaten calisiyor`.** İki örnek aynı filtrelere bağlanınca her
+**`tlk-dpi zaten çalışıyor`.** İki örnek aynı filtrelere bağlanınca her
 paket iki kez işlenir ve bağlantılar bozulur, bu yüzden engellenir.
 `tlk-dpi stop` ile çalışanı durdurun.
 
@@ -240,7 +245,7 @@ paket iki kez işlenir ve bağlantılar bozulur, bu yüzden engellenir.
 sunucular olabilir. `liste.txt` ile yalnızca gerçekten engelli alanlara
 müdahale edin, ya da `space` ile QUIC engellemeyi kapatıp deneyin.
 
-**Panelde Paket artıyor ama Bolme 0.** Trafik yakalanıyor ama müdahale
+**Panelde Paket artıyor ama Bölme 0.** Trafik yakalanıyor ama müdahale
 edilmiyor. Bir listeniz varsa ve `Atlanan` artıyorsa alan adı listede
 eşleşmiyor demektir.
 

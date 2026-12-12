@@ -1,3 +1,4 @@
+use crate::lang::t;
 use std::io::{stdout, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -152,7 +153,7 @@ fn draw<W: Write>(
         out,
         left,
         y,
-        &format!("  {:<9}", "Yontem"),
+        &format!("  {:<9}", t("Yöntem", "Method")),
         profile.name(),
         style::MID,
         style::BRIGHT,
@@ -164,7 +165,7 @@ fn draw<W: Write>(
         out,
         left,
         y,
-        &format!("  {:<9}", "Sure"),
+        &format!("  {:<9}", t("Süre", "Uptime")),
         &sure,
         style::MID,
         dot.0,
@@ -173,15 +174,15 @@ fn draw<W: Write>(
 
     // ── Liste durumu ──
     let liste = if blocklist_size == 0 {
-        "kapali (hepsi islenir)".to_string()
+        t("kapalı (hepsi işlenir)", "off (all processed)").to_string()
     } else {
-        format!("{} alan", group(blocklist_size as u64))
+        trf!("{} alan", "{} domains", group(blocklist_size as u64))
     };
     row_colored(
         out,
         left,
         y,
-        &format!("  {:<9}", "Liste"),
+        &format!("  {:<9}", t("Liste", "List")),
         &liste,
         style::MID,
         if blocklist_size == 0 {
@@ -198,22 +199,25 @@ fn draw<W: Write>(
     // ── Sayaçlar: solda islem, sagda protokol ──
     let grid = [
         (
-            Some(("Paket", stats.get(&stats.packets))),
+            Some((t("Paket", "Packets"), stats.get(&stats.packets))),
             Some(("TLS", stats.get(&stats.tls))),
         ),
         (
-            Some(("Bolme", stats.get(&stats.split))),
+            Some((t("Bölme", "Split"), stats.get(&stats.split))),
             Some(("HTTP", stats.get(&stats.http))),
         ),
         (
-            Some(("Sahte", stats.get(&stats.fake))),
+            Some((t("Sahte", "Fake"), stats.get(&stats.fake))),
             Some(("DNS", stats.get(&stats.dns))),
         ),
         (
             Some(("IPv6", stats.get(&stats.v6))),
             Some(("QUIC", stats.get(&stats.quic))),
         ),
-        (Some(("Atlanan", stats.get(&stats.skipped))), None),
+        (
+            Some((t("Atlanan", "Skipped"), stats.get(&stats.skipped))),
+            None,
+        ),
     ];
     for (a, b) in grid {
         stat_row(out, left, y, a, b);
@@ -254,7 +258,15 @@ fn draw<W: Write>(
     y += 1;
 
     // ── İpucu ──
-    row_dim(out, left, y, "  m yontem  \u{00b7}  q durdur");
+    row_dim(
+        out,
+        left,
+        y,
+        t(
+            "  m yöntem/dil  \u{00b7}  q durdur",
+            "  m method/language  \u{00b7}  q stop",
+        ),
+    );
     y += 1;
 
     // ── Alt kenarlık ──
@@ -382,13 +394,13 @@ fn draw_compact<W: Write>(out: &mut W, profile: Profile, stats: &Stats, secs: u6
     let lines = [
         format!("tlk-dpi {}", VERSION),
         profile.name().to_string(),
-        format!("sure   {}", clock(secs)),
-        format!("paket  {}", group(stats.get(&stats.packets))),
-        format!("bolme  {}", group(stats.get(&stats.split))),
-        format!("sahte  {}", group(stats.get(&stats.fake))),
+        trf!("süre    {}", "uptime  {}", clock(secs)),
+        trf!("paket   {}", "packets {}", group(stats.get(&stats.packets))),
+        trf!("bölme   {}", "split   {}", group(stats.get(&stats.split))),
+        trf!("sahte   {}", "fake    {}", group(stats.get(&stats.fake))),
         format!("dns    {}", group(stats.get(&stats.dns))),
         format!("quic   {}", group(stats.get(&stats.quic))),
-        "m yontem  q durdur".to_string(),
+        t("m yöntem/dil  q durdur", "m method/language  q stop").to_string(),
     ];
     for (i, line) in lines.iter().enumerate() {
         queue!(out, cursor::MoveTo(0, i as u16), Print(line)).ok();
@@ -400,6 +412,31 @@ fn draw_compact<W: Write>(out: &mut W, profile: Profile, stats: &Stats, secs: u6
 mod tests {
     use super::*;
     use crate::ui::{drawn_rows, visible_lines};
+
+    #[test]
+    fn ingilizce_cerceve_bozulmaz_turkce_kalmaz() {
+        crate::lang::set(crate::lang::Lang::En);
+        let mut buf: Vec<u8> = Vec::new();
+        for p in Profile::all() {
+            draw(&mut buf, *p, 0, &Stats::new(), 0, 0, &mut true);
+        }
+        let lines = visible_lines(&buf);
+        for line in lines.iter().filter(|l| l.contains('\u{2502}')) {
+            assert_eq!(line.chars().count(), INNER + 2, "{}", line);
+        }
+        let text = lines.join("\n");
+        for word in [
+            "Method",
+            "Uptime",
+            "Packets",
+            "Skipped",
+            "off (all processed)",
+            "q stop",
+        ] {
+            assert!(text.contains(word), "{} yok", word);
+        }
+        assert!(!text.contains(|c| "çğıöşüÇĞİÖŞÜ".contains(c)), "{}", text);
+    }
 
     #[test]
     fn cerceve_satirlari_esit_genislikte() {

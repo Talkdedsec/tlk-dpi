@@ -1,3 +1,4 @@
+use crate::lang::{t, Lang};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::Ipv4Addr;
@@ -17,25 +18,36 @@ pub enum Profile {
 impl Profile {
     pub fn name(&self) -> &'static str {
         match self {
-            Profile::Standard => "Standart (Önerilen)",
-            Profile::SplitOnly => "Bölme + Sahte Paket",
-            Profile::TtlDns => "TTL + DNS Yönlendirme",
-            Profile::SplitDns => "Bölme + DNS Yönlendirme",
-            Profile::Aggressive => "Agresif + DNS",
-            Profile::AggressiveOnly => "Agresif (DNS'siz)",
-            Profile::TtlOnly => "Yalnızca TTL",
+            Profile::Standard => t("Standart (Önerilen)", "Standard (Recommended)"),
+            Profile::SplitOnly => t("Bölme + Sahte Paket", "Split + Fake Packet"),
+            Profile::TtlDns => t("TTL + DNS Yönlendirme", "TTL + DNS Redirect"),
+            Profile::SplitDns => t("Bölme + DNS Yönlendirme", "Split + DNS Redirect"),
+            Profile::Aggressive => t("Agresif + DNS", "Aggressive + DNS"),
+            Profile::AggressiveOnly => t("Agresif (DNS'siz)", "Aggressive (no DNS)"),
+            Profile::TtlOnly => t("Yalnızca TTL", "TTL Only"),
         }
     }
 
     pub fn description(&self) -> &'static str {
         match self {
-            Profile::Standard => "Bölme, sahte paket (TTL=5), DNS",
-            Profile::SplitOnly => "Bölme, sahte paket (yanlış checksum)",
-            Profile::TtlDns => "Sahte paket (TTL=3), DNS",
-            Profile::SplitDns => "Bölme, DNS yönlendirme",
-            Profile::Aggressive => "Bölme, sahte paket (TTL=4), DNS",
-            Profile::AggressiveOnly => "Bölme, sahte paket (TTL=4)",
-            Profile::TtlOnly => "Sahte paket (TTL=3)",
+            Profile::Standard => t(
+                "Bölme, sahte paket (TTL=5), DNS",
+                "Split, fake packet (TTL=5), DNS",
+            ),
+            Profile::SplitOnly => t(
+                "Bölme, sahte paket (yanlış checksum)",
+                "Split, fake packet (bad checksum)",
+            ),
+            Profile::TtlDns => t("Sahte paket (TTL=3), DNS", "Fake packet (TTL=3), DNS"),
+            Profile::SplitDns => t("Bölme, DNS yönlendirme", "Split, DNS redirect"),
+            Profile::Aggressive => t(
+                "Bölme, sahte paket (TTL=4), DNS",
+                "Split, fake packet (TTL=4), DNS",
+            ),
+            Profile::AggressiveOnly => {
+                t("Bölme, sahte paket (TTL=4)", "Split, fake packet (TTL=4)")
+            }
+            Profile::TtlOnly => t("Sahte paket (TTL=3)", "Fake packet (TTL=3)"),
         }
     }
 
@@ -144,6 +156,9 @@ pub struct Settings {
     pub dns_server: String,
     #[serde(default = "default_dns_port")]
     pub dns_port: u16,
+    /// Yoksa Windows'un dili kullanılır.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<Lang>,
 }
 
 fn yes() -> bool {
@@ -163,11 +178,16 @@ impl Default for Settings {
             quic_block: true,
             dns_server: String::new(),
             dns_port: default_dns_port(),
+            lang: None,
         }
     }
 }
 
 impl Settings {
+    pub fn lang(&self) -> Lang {
+        self.lang.unwrap_or_else(Lang::detect)
+    }
+
     pub fn load() -> Self {
         Self::load_from(&config_path())
     }
@@ -279,6 +299,13 @@ mod tests {
         s.save_to(&path);
         assert_eq!(Settings::load_from(&path).profile(), Profile::Aggressive);
         assert!(!Settings::is_broken_at(&path));
+
+        // Dil secimi korunur; dili olmayan eski dosya bozuk sayilmaz
+        assert_eq!(Settings::load_from(&path).lang, None);
+        s.lang = Some(Lang::En);
+        s.save_to(&path);
+        assert_eq!(Settings::load_from(&path).lang(), Lang::En);
+        assert_eq!(Settings::load_from(&path).profile(), Profile::Aggressive);
 
         // Bozuk dosya fark edilir; sifirlama icerigi kenara alir
         fs::write(&path, "{ method: ").unwrap();

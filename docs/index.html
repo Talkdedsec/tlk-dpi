@@ -245,9 +245,9 @@ WinDivert64.sys
 
 &gt; <b>tlk-dpi test</b></div></div>
 
-        <div class="step"><div class="txt reveal"><span class="num">02</span><h3 data-t="st2h">Open it</h3><p data-t="st2p">It starts with the Standard method and shows what it is doing: packets, splits, fake packets and DNS. Close the window and it stops. The program's text is in Turkish.</p></div><div class="shot reveal" style="--i:1"><img loading="lazy" src="assets/status.png" width="968" height="1052" alt="Status screen right after start, all counters at zero" data-alt="altStatus"></div></div>
+        <div class="step"><div class="txt reveal"><span class="num">02</span><h3 data-t="st2h">Open it</h3><p data-t="st2p">It starts with the Standard method and shows what it is doing: packets, splits, fake packets and DNS. Close the window and it stops. The program speaks English and Turkish.</p></div><div class="shot reveal" style="--i:1"><img data-shot="status" loading="lazy" src="assets/status.png" width="968" height="1052" alt="Status screen right after start, all counters at zero" data-alt="altStatus"></div></div>
 
-        <div class="step"><div class="txt reveal"><span class="num">03</span><h3 data-t="st3h">Change the method if needed</h3><p data-t="st3p">Press <code>m</code> and pick another one. Your choice is saved and used at every start.</p></div><div class="shot reveal" style="--i:1"><img loading="lazy" src="assets/menu.png" width="1008" height="884" alt="Method menu with seven methods and the QUIC switch" data-alt="altMenu"></div></div>
+        <div class="step"><div class="txt reveal"><span class="num">03</span><h3 data-t="st3h">Change the method if needed</h3><p data-t="st3p">Press <code>m</code> and pick another one. Your choice is saved and used at every start. <code>l</code> in the same menu switches the language.</p></div><div class="shot reveal" style="--i:1"><img data-shot="menu" loading="lazy" src="assets/menu.png" width="1008" height="968" alt="Method menu with seven methods, the QUIC switch and the language switch" data-alt="altMenu"></div></div>
 
       </div>
     </div>
@@ -375,10 +375,10 @@ const TR = {
   "st1p": "Üç dosyayı aynı klasörde tut. Yönetici terminalinde <code>tlk-dpi test</code> bir eksik varsa söyler.",
   "altStatus": "Başlangıç anında durum ekranı, bütün sayaçlar sıfır",
   "st2h": "Aç",
-  "st2p": "Standart yöntemle başlar ve ne yaptığını gösterir: paket, bölme, sahte paket ve DNS. Pencereyi kapatınca durur.",
-  "altMenu": "Yedi yöntemin ve QUIC anahtarının olduğu menü",
+  "st2p": "Standart yöntemle başlar ve ne yaptığını gösterir: paket, bölme, sahte paket ve DNS. Pencereyi kapatınca durur. Program Türkçe ve İngilizce konuşur.",
+  "altMenu": "Yedi yöntemin, QUIC ve dil anahtarlarının olduğu menü",
   "st3h": "Gerekirse yöntemi değiştir",
-  "st3p": "<code>m</code> tuşuna bas, başka birini seç. Seçimin kaydedilir ve her açılışta kullanılır.",
+  "st3p": "<code>m</code> tuşuna bas, başka birini seç. Seçimin kaydedilir ve her açılışta kullanılır. Aynı menüde <code>l</code> dili değiştirir.",
   "k3": "Yöntemler",
   "c0": "1 ile başla. <em>Sonra 5,&nbsp;2,&nbsp;3.</em>",
   "c1": "Hangisinin tuttuğu sağlayıcının donanımına bağlıdır. Hiçbiri her ağda çalışacağını garanti etmez.",
@@ -421,6 +421,7 @@ function setLang(lang) {
   document.documentElement.lang = lang;
   $("[data-t]").forEach(el => { el.innerHTML = d[el.dataset.t] ?? EN[el.dataset.t]; });
   $("[data-alt]").forEach(el => { el.alt = d[el.dataset.alt] ?? EN[el.dataset.alt]; });
+  $("[data-shot]").forEach(el => { el.src = `assets/${el.dataset.shot}${lang === "tr" ? "-tr" : ""}.png`; });
   $("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === lang)));
   try { localStorage.setItem("lang", lang); } catch {}
 }

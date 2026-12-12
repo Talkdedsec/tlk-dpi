@@ -1,3 +1,4 @@
+use crate::lang::t;
 use std::ffi::{c_void, CString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -108,31 +109,70 @@ impl WinDivertLib {
     pub(super) fn load_from(dll_path: &Path) -> Result<Self, String> {
         check_arch(dll_path)?;
 
-        let lib = unsafe { Library::new(dll_path) }
-            .map_err(|e| format!("WinDivert.dll yuklenemedi ({}): {}", dll_path.display(), e))?;
+        let lib = unsafe { Library::new(dll_path) }.map_err(|e| {
+            trf!(
+                "WinDivert.dll yüklenemedi ({}): {}",
+                "WinDivert.dll could not be loaded ({}): {}",
+                dll_path.display(),
+                e
+            )
+        })?;
 
         unsafe {
-            let fn_open: FnOpen = *lib
-                .get::<FnOpen>(b"WinDivertOpen\0")
-                .map_err(|e| format!("WinDivertOpen bulunamadi: {}", e))?;
-            let fn_recv: FnRecv = *lib
-                .get::<FnRecv>(b"WinDivertRecv\0")
-                .map_err(|e| format!("WinDivertRecv bulunamadi: {}", e))?;
-            let fn_send: FnSend = *lib
-                .get::<FnSend>(b"WinDivertSend\0")
-                .map_err(|e| format!("WinDivertSend bulunamadi: {}", e))?;
-            let fn_close: FnClose = *lib
-                .get::<FnClose>(b"WinDivertClose\0")
-                .map_err(|e| format!("WinDivertClose bulunamadi: {}", e))?;
-            let fn_shutdown: FnShutdown = *lib
-                .get::<FnShutdown>(b"WinDivertShutdown\0")
-                .map_err(|e| format!("WinDivertShutdown bulunamadi: {}", e))?;
+            let fn_open: FnOpen = *lib.get::<FnOpen>(b"WinDivertOpen\0").map_err(|e| {
+                trf!(
+                    "WinDivertOpen bulunamadı: {}",
+                    "WinDivertOpen not found: {}",
+                    e
+                )
+            })?;
+            let fn_recv: FnRecv = *lib.get::<FnRecv>(b"WinDivertRecv\0").map_err(|e| {
+                trf!(
+                    "WinDivertRecv bulunamadı: {}",
+                    "WinDivertRecv not found: {}",
+                    e
+                )
+            })?;
+            let fn_send: FnSend = *lib.get::<FnSend>(b"WinDivertSend\0").map_err(|e| {
+                trf!(
+                    "WinDivertSend bulunamadı: {}",
+                    "WinDivertSend not found: {}",
+                    e
+                )
+            })?;
+            let fn_close: FnClose = *lib.get::<FnClose>(b"WinDivertClose\0").map_err(|e| {
+                trf!(
+                    "WinDivertClose bulunamadı: {}",
+                    "WinDivertClose not found: {}",
+                    e
+                )
+            })?;
+            let fn_shutdown: FnShutdown =
+                *lib.get::<FnShutdown>(b"WinDivertShutdown\0").map_err(|e| {
+                    trf!(
+                        "WinDivertShutdown bulunamadı: {}",
+                        "WinDivertShutdown not found: {}",
+                        e
+                    )
+                })?;
             let fn_calc_checksums: FnCalcChecksums = *lib
                 .get::<FnCalcChecksums>(b"WinDivertHelperCalcChecksums\0")
-                .map_err(|e| format!("WinDivertHelperCalcChecksums bulunamadi: {}", e))?;
+                .map_err(|e| {
+                    trf!(
+                        "WinDivertHelperCalcChecksums bulunamadı: {}",
+                        "WinDivertHelperCalcChecksums not found: {}",
+                        e
+                    )
+                })?;
             let fn_compile_filter: FnCompileFilter = *lib
                 .get::<FnCompileFilter>(b"WinDivertHelperCompileFilter\0")
-                .map_err(|e| format!("WinDivertHelperCompileFilter bulunamadi: {}", e))?;
+                .map_err(|e| {
+                    trf!(
+                        "WinDivertHelperCompileFilter bulunamadı: {}",
+                        "WinDivertHelperCompileFilter not found: {}",
+                        e
+                    )
+                })?;
 
             Ok(Self {
                 _lib: Arc::new(lib),
@@ -154,8 +194,13 @@ impl WinDivertLib {
         priority: i16,
         flags: u64,
     ) -> Result<WinDivertHandle, Result<std::io::Error, String>> {
-        let c_filter =
-            CString::new(filter).map_err(|_| Err("Filtre null byte iceriyor".to_string()))?;
+        let c_filter = CString::new(filter).map_err(|_| {
+            Err(t(
+                "Filtre null byte içeriyor",
+                "The filter contains a null byte",
+            )
+            .to_string())
+        })?;
         let handle = unsafe { (self.fn_open)(c_filter.as_ptr(), layer, priority, flags) };
         if handle == INVALID_HANDLE {
             Err(Ok(std::io::Error::last_os_error()))
@@ -232,8 +277,9 @@ impl WinDivertLib {
         if ok != 0 {
             Ok(send_len as usize)
         } else {
-            Err(format!(
-                "WinDivertSend basarisiz: {}",
+            Err(trf!(
+                "WinDivertSend başarısız: {}",
+                "WinDivertSend failed: {}",
                 std::io::Error::last_os_error()
             ))
         }
@@ -259,7 +305,13 @@ impl WinDivertLib {
     /// WinDivertOpen yönetici hakkı gerektirdiği için filtre hatası ile
     /// yetki hatası birbirine karışır; bu çağrı ayrıcalık istemez.
     pub fn compile_filter(&self, filter: &str, layer: i32) -> Result<(), String> {
-        let c_filter = CString::new(filter).map_err(|_| "Filtre null byte iceriyor".to_string())?;
+        let c_filter = CString::new(filter).map_err(|_| {
+            t(
+                "Filtre null byte içeriyor",
+                "The filter contains a null byte",
+            )
+            .to_string()
+        })?;
 
         let mut err_ptr: *const i8 = std::ptr::null();
         let mut err_pos: u32 = 0;
@@ -280,15 +332,17 @@ impl WinDivertLib {
         }
 
         let reason = if err_ptr.is_null() {
-            "bilinmeyen sozdizimi hatasi".to_string()
+            t("bilinmeyen sözdizimi hatası", "unknown syntax error").to_string()
         } else {
             unsafe { std::ffi::CStr::from_ptr(err_ptr) }
                 .to_string_lossy()
                 .into_owned()
         };
-        Err(format!(
-            "filtre gecersiz ({}. karakter): {}",
-            err_pos, reason
+        Err(trf!(
+            "filtre geçersiz ({}. karakter): {}",
+            "invalid filter (character {}): {}",
+            err_pos,
+            reason
         ))
     }
 
@@ -449,64 +503,68 @@ where
 fn format_open_error(code: i32, raw_msg: &str, anticheat: &[String]) -> String {
     if code == FWP_E_IN_USE {
         if !anticheat.is_empty() {
-            return format!(
-                "WinDivertOpen basarisiz (kod {} / FWP_E_IN_USE): Anti-cheat surucusu aktif ({}) \u{2014} \
-                 oyun/anti-cheat acikken WinDivert filtresi kaydedilemez. Oyunu kapatip tekrar deneyin.",
+            return trf!(
+                "WinDivertOpen başarısız (kod {} / FWP_E_IN_USE): Anti-cheat sürücüsü aktif ({}) \u{2014} oyun/anti-cheat açıkken WinDivert filtresi kaydedilemez. Oyunu kapatıp tekrar deneyin.", "WinDivertOpen failed (code {} / FWP_E_IN_USE): An anti-cheat driver is active ({}) \u{2014} the WinDivert filter cannot be registered while the game/anti-cheat is open. Close the game and try again.",
                 code,
                 anticheat.join(", ")
             );
         }
-        return format!(
-            "WinDivertOpen basarisiz (kod {} / FWP_E_IN_USE): WFP filtresi baska bir arac \
-             (anti-cheat, GoodbyeDPI, Zapret vb.) ya da takili kalmis onceki oturum tarafindan \
-             engelleniyor. Cakisan araci kapatin; devam ederse bilgisayari yeniden baslatin.",
+        return trf!(
+            "WinDivertOpen başarısız (kod {} / FWP_E_IN_USE): WFP filtresi başka bir araç (anti-cheat, GoodbyeDPI, Zapret vb.) ya da takılı kalmış önceki oturum tarafından engelleniyor. Çakışan aracı kapatın; devam ederse bilgisayarı yeniden başlatın.", "WinDivertOpen failed (code {} / FWP_E_IN_USE): The WFP filter is blocked by another tool (anti-cheat, GoodbyeDPI, Zapret, etc.) or by a stuck earlier session. Close the other tool; if it goes on, restart the computer.",
             code
         );
     }
 
     if code == FWP_E_ALREADY_EXISTS {
         if !anticheat.is_empty() {
-            return format!(
-                "WinDivertOpen basarisiz (kod {} / FWP_E_ALREADY_EXISTS): Anti-cheat surucusu aktif ({}) \
-                 ve onceki WinDivert WFP alt katmanlari temizlenmemis. Oyunu kapatip tekrar deneyin; \
-                 devam ederse bilgisayari yeniden baslatin.",
+            return trf!(
+                "WinDivertOpen başarısız (kod {} / FWP_E_ALREADY_EXISTS): Anti-cheat sürücüsü aktif ({}) ve önceki WinDivert WFP alt katmanları temizlenmemiş. Oyunu kapatıp tekrar deneyin; devam ederse bilgisayarı yeniden başlatın.", "WinDivertOpen failed (code {} / FWP_E_ALREADY_EXISTS): An anti-cheat driver is active ({}) and old WinDivert WFP sublayers were not cleaned up. Close the game and try again; if it goes on, restart the computer.",
                 code,
                 anticheat.join(", ")
             );
         }
-        return format!(
-            "WinDivertOpen basarisiz (kod {} / FWP_E_ALREADY_EXISTS): Onceki WinDivert WFP alt \
-             katmanlari temizlenmemis. Bilgisayari yeniden baslatin.",
+        return trf!(
+            "WinDivertOpen başarısız (kod {} / FWP_E_ALREADY_EXISTS): Önceki WinDivert WFP alt katmanları temizlenmemiş. Bilgisayarı yeniden başlatın.", "WinDivertOpen failed (code {} / FWP_E_ALREADY_EXISTS): Old WinDivert WFP sublayers were not cleaned up. Restart the computer.",
             code
         );
     }
 
     let hint = match code {
-        5 => "Yonetici haklari gerekli.",
-        2 => "WinDivert64.sys bulunamadi \u{2014} exe ile ayni klasorde olmali.",
-        87 => "Gecersiz filtre ya da uyumsuz WinDivert surumu.",
+        5 => t("Yönetici hakları gerekli.", "Administrator rights are needed."),
+        2 => t("WinDivert64.sys bulunamadı \u{2014} exe ile aynı klasörde olmalı.", "WinDivert64.sys not found \u{2014} it must be in the same folder as the exe."),
+        87 => t("Geçersiz filtre ya da uyumsuz WinDivert sürümü.", "Invalid filter or incompatible WinDivert version."),
         577 => {
-            "Surucu imzasi reddedildi. Secure Boot veya surucu imza \
-             zorlamasi engelliyor olabilir."
+            t("Sürücü imzası reddedildi. Secure Boot veya sürücü imza zorlaması engelliyor olabilir.", "The driver signature was rejected. Secure Boot or driver signature enforcement may be blocking it.")
         }
-        1275 => "Surucu bir ilke tarafindan engellendi (ornegin bir guvenlik yazilimi).",
-        1058 => "WinDivert hizmeti devre disi birakilmis.",
-        1060 => "WinDivert hizmeti kayitli degil.",
-        1072 => "Onceki WinDivert hizmeti silinme asamasinda. Bilgisayari yeniden baslatin.",
-        1753 | 1725 => "WinDivert surucusu yanit vermiyor. Bilgisayari yeniden baslatin.",
-        654 => "Eski bir WinDivert surumu yuklu kalmis. Bilgisayari yeniden baslatin.",
+        1275 => t("Sürücü bir ilke tarafından engellendi (örneğin bir güvenlik yazılımı).", "The driver was blocked by a policy (security software, for example)."),
+        1058 => t("WinDivert hizmeti devre dışı bırakılmış.", "The WinDivert service is disabled."),
+        1060 => t("WinDivert hizmeti kayıtlı değil.", "The WinDivert service is not registered."),
+        1072 => t("Önceki WinDivert hizmeti silinme aşamasında. Bilgisayarı yeniden başlatın.", "The previous WinDivert service is being deleted. Restart the computer."),
+        1753 | 1725 => t("WinDivert sürücüsü yanıt vermiyor. Bilgisayarı yeniden başlatın.", "The WinDivert driver does not answer. Restart the computer."),
+        654 => t("Eski bir WinDivert sürümü yüklü kalmış. Bilgisayarı yeniden başlatın.", "An old WinDivert version is still loaded. Restart the computer."),
         _ => "",
     };
 
     let mut msg = if hint.is_empty() {
-        format!("WinDivertOpen basarisiz (kod {}): {}", code, raw_msg)
+        trf!(
+            "WinDivertOpen başarısız (kod {}): {}",
+            "WinDivertOpen failed (code {}): {}",
+            code,
+            raw_msg
+        )
     } else {
-        format!("WinDivertOpen basarisiz (kod {}): {}", code, hint)
+        trf!(
+            "WinDivertOpen başarısız (kod {}): {}",
+            "WinDivertOpen failed (code {}): {}",
+            code,
+            hint
+        )
     };
 
     if !anticheat.is_empty() {
-        msg.push_str(&format!(
-            " (Aktif anti-cheat surucusu: {} \u{2014} oyunu kapatip tekrar deneyin.)",
+        msg.push_str(&trf!(
+            " (Aktif anti-cheat sürücüsü: {} \u{2014} oyunu kapatıp tekrar deneyin.)",
+            " (Active anti-cheat driver: {} \u{2014} close the game and try again.)",
             anticheat.join(", ")
         ));
     }
@@ -643,16 +701,33 @@ fn check_files_at(dll: &Path) -> Result<(), String> {
     check_arch(dll)?;
     // DLL sürücüyü kendi klasöründe arar
     let sys = dll.with_file_name(SYS_NAME);
-    let data = std::fs::read(&sys).map_err(|e| format!("{} okunamadi: {}", sys.display(), e))?;
+    let data = std::fs::read(&sys).map_err(|e| {
+        trf!(
+            "{} okunamadı: {}",
+            "{} could not be read: {}",
+            sys.display(),
+            e
+        )
+    })?;
     if pe_machine(&data) != Some(MACHINE_X64) {
-        return Err(format!("{} gecerli bir surucu degil.", sys.display()));
+        return Err(trf!(
+            "{} geçerli bir sürücü değil.",
+            "{} is not a valid driver.",
+            sys.display()
+        ));
     }
     Ok(())
 }
 
 /// Eksik ya da bozuk WinDivert dosyalarını exe'nin yanına yeniden yaz.
 pub fn restore_files() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Exe yolu alinamadi: {}", e))?;
+    let exe = std::env::current_exe().map_err(|e| {
+        trf!(
+            "Exe yolu alınamadı: {}",
+            "Could not get the exe path: {}",
+            e
+        )
+    })?;
     restore_files_to(exe.parent().unwrap_or(Path::new(".")))
 }
 
@@ -663,7 +738,14 @@ fn restore_files_to(dir: &Path) -> Result<(), String> {
         if std::fs::read(&path).is_ok_and(|current| current == data) {
             continue;
         }
-        std::fs::write(&path, data).map_err(|e| format!("{} yazilamadi: {}", path.display(), e))?;
+        std::fs::write(&path, data).map_err(|e| {
+            trf!(
+                "{} yazılamadı: {}",
+                "{} could not be written: {}",
+                path.display(),
+                e
+            )
+        })?;
     }
     Ok(())
 }
@@ -687,24 +769,34 @@ const SELF_MACHINE: u16 = if cfg!(target_arch = "x86_64") {
 /// kopyalamak kolaydır ve belirtisi yalnızca "LoadLibraryExW failed"
 /// olduğu için nedeni anlaşılmaz. Yüklemeden önce açıkça söylüyoruz.
 fn check_arch(path: &std::path::Path) -> Result<(), String> {
-    let data = std::fs::read(path).map_err(|e| format!("{} okunamadi: {}", path.display(), e))?;
+    let data = std::fs::read(path).map_err(|e| {
+        trf!(
+            "{} okunamadı: {}",
+            "{} could not be read: {}",
+            path.display(),
+            e
+        )
+    })?;
 
-    let machine =
-        pe_machine(&data).ok_or_else(|| format!("{} gecerli bir DLL degil.", path.display()))?;
+    let machine = pe_machine(&data).ok_or_else(|| {
+        trf!(
+            "{} geçerli bir DLL değil.",
+            "{} is not a valid DLL.",
+            path.display()
+        )
+    })?;
 
     if machine == SELF_MACHINE {
         return Ok(());
     }
 
-    Err(format!(
-        "WinDivert.dll mimarisi uyusmuyor: DLL {}, program {}.\n  \
-         {}\n  \
-         WinDivert paketinin {} klasorundeki WinDivert.dll dosyasini kullanin.",
+    Err(trf!(
+        "WinDivert.dll mimarisi uyuşmuyor: DLL {}, program {}.\n  {}\n  WinDivert paketinin {} klasöründeki WinDivert.dll dosyasını kullanın.", "WinDivert.dll has the wrong architecture: DLL {}, program {}.\n  {}\n  Use WinDivert.dll from the {} folder of the WinDivert package.",
         machine_name(machine),
         machine_name(SELF_MACHINE),
         path.display(),
         if SELF_MACHINE == MACHINE_X64 {
-            "x64 (veya x86_64)"
+            t("x64 (veya x86_64)", "x64 (or x86_64)")
         } else {
             "x86"
         }
@@ -716,7 +808,7 @@ fn machine_name(machine: u16) -> &'static str {
         MACHINE_X86 => "32-bit (x86)",
         MACHINE_X64 => "64-bit (x64)",
         MACHINE_ARM64 => "64-bit (arm64)",
-        _ => "bilinmeyen",
+        _ => t("bilinmeyen", "unknown"),
     }
 }
 
@@ -735,7 +827,13 @@ fn pe_machine(data: &[u8]) -> Option<u16> {
 /// Yalnızca exe'nin klasörüne bakılır: program yönetici haklarıyla çalışır,
 /// çalışma dizinindeki yabancı bir DLL yüklenmemeli.
 fn find_dll() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Exe yolu alinamadi: {}", e))?;
+    let exe = std::env::current_exe().map_err(|e| {
+        trf!(
+            "Exe yolu alınamadı: {}",
+            "Could not get the exe path: {}",
+            e
+        )
+    })?;
     find_dll_in(exe.parent().unwrap_or(Path::new(".")))
 }
 
@@ -744,7 +842,11 @@ fn find_dll_in(dir: &Path) -> Result<PathBuf, String> {
     if path.exists() {
         return Ok(path);
     }
-    Err("WinDivert.dll bulunamadi. Dosyanin exe ile ayni dizinde oldugundan emin olun.".into())
+    Err(t(
+        "WinDivert.dll bulunamadı. Dosyanın exe ile aynı klasörde olduğundan emin olun.",
+        "WinDivert.dll not found. Make sure it is in the same folder as the exe.",
+    )
+    .into())
 }
 
 #[cfg(test)]
@@ -824,7 +926,7 @@ mod tests {
         );
         assert!(msg.contains("FWP_E_IN_USE"));
         assert!(msg.contains("EasyAntiCheat_EOSSys"));
-        assert!(msg.contains("Oyunu kapatip"));
+        assert!(msg.contains("Oyunu kapatıp"));
     }
 
     #[test]
@@ -840,7 +942,7 @@ mod tests {
         assert_eq!(FWP_E_ALREADY_EXISTS, -2144206839);
         let plain = format_open_error(FWP_E_ALREADY_EXISTS, "os error -2144206839", &[]);
         assert!(plain.contains("FWP_E_ALREADY_EXISTS"));
-        assert!(plain.contains("alt katmanlari"));
+        assert!(plain.contains("alt katmanları"));
 
         let with_ac = format_open_error(
             FWP_E_ALREADY_EXISTS,
@@ -958,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn basarisiz_ilk_acilis_ve_retry_sonrasi_surucu_durdurulur() {
+    fn başarısız_ilk_acilis_ve_retry_sonrasi_surucu_durdurulur() {
         let mut opens = 0usize;
         let mut cleanups = 0usize;
         let mut stops = 0usize;
@@ -980,7 +1082,7 @@ mod tests {
 
         assert_eq!(opens, 2);
         assert_eq!(cleanups, 1);
-        assert_eq!(stops, 1, "retry de basarisizsa surucu durdurulmali");
+        assert_eq!(stops, 1, "retry de başarısızsa surucu durdurulmali");
         assert!(err.contains("FWP_E_ALREADY_EXISTS"));
 
         // Kurtarilamaz hata kodunda cleanup yapilmadan surucu durdurulur

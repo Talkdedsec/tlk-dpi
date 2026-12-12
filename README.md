@@ -27,12 +27,11 @@ No account, no telemetry. Not a VPN: it does not encrypt traffic or hide your IP
 - **Asks with a fix in hand.** A missing file, broken settings, another running copy or a stuck driver is fixed with one key.
 - **Runs as a service.** One command adds it to Windows startup, one command removes it.
 - **Touches only the sites you want.** With entries in `liste.txt`, every other site passes through unchanged.
-
-The program's own text is in Turkish. The tables below give the English meaning of each method and key.
+- **English and Turkish.** Follows the language of Windows; `l` in the menu switches it.
 
 | Method menu | Status screen |
 |---|---|
-| <img src="docs/assets/menu.png" width="440" alt="Method menu with seven methods and the QUIC switch"> | <img src="docs/assets/status.png" width="400" alt="Status screen with method, uptime and counters, right after start"> |
+| <img src="docs/assets/menu.png" width="440" alt="Method menu with seven methods, the QUIC switch and the language switch"> | <img src="docs/assets/status.png" width="400" alt="Status screen with method, uptime and counters, right after start"> |
 
 ## Install
 
@@ -43,13 +42,13 @@ The program's own text is in Turkish. The tables below give the English meaning 
 The exe is not code-signed, so SmartScreen may warn: "More info", then "Run anyway". Antivirus software may also warn,
 since the program carries a driver that changes packets. If you would rather not trust it, [build it from source](#build-from-source).
 
-Requires 64-bit Windows 10 or 11. To check the setup, run `tlk-dpi test` in an administrator terminal; it should show no ✗ and end with `Her sey hazir` (all ready).
+Requires 64-bit Windows 10 or 11. To check the setup, run `tlk-dpi test` in an administrator terminal; it should show no ✗ and end with `All ready.`
 
 ## Use
 
 ```
 tlk-dpi                  Start right away + live status screen
-tlk-dpi menu             Open the method menu first
+tlk-dpi menu             Open the method and language menu first
 tlk-dpi start [-m N]     Start directly (N: 1-7)
 tlk-dpi stop             Stop the running copy
 tlk-dpi status           Show the state
@@ -87,23 +86,25 @@ Resetting the driver also stops other tools that use it, such as GoodbyeDPI.
 | `↑` `↓` / `j` `k` | Choose a method | — |
 | `1`–`7` | Choose a method and start | — |
 | `space` | QUIC blocking on/off | — |
+| `l` | Switch between English and Turkish | — |
 | `enter` | Confirm | — |
-| `m` | — | Open the method menu |
+| `m` | — | Open the method and language menu |
 | `q` / `Esc` / `Ctrl+C` | Quit | Stop |
 
-The method and the QUIC setting are saved. Next time the menu opens on the last used method and marks it `son` (last).
+The method and the QUIC setting are saved. Next time the menu opens on the last used method and marks it `last`. The language is saved as soon
+as you press `l`.
 
 ## Methods
 
-| # | Method (name in the program) | Split | Fake packet | DNS |
+| # | Method | Split | Fake packet | DNS |
 |---|---|---|---|---|
-| 1 | Standard (Standart, recommended) | ✓ | TTL=5 | ✓ |
-| 2 | Split + fake packet (Bölme + Sahte Paket) | ✓ | bad checksum | — |
-| 3 | TTL + DNS redirect (TTL + DNS Yönlendirme) | — | TTL=3 | ✓ |
-| 4 | Split + DNS redirect (Bölme + DNS Yönlendirme) | ✓ | — | ✓ |
-| 5 | Aggressive + DNS (Agresif + DNS) | ✓ | TTL=4 | ✓ |
-| 6 | Aggressive, no DNS: Agresif (DNS'siz) | ✓ | TTL=4 | — |
-| 7 | TTL only (Yalnızca TTL) | — | TTL=3 | — |
+| 1 | Standard (recommended) | ✓ | TTL=5 | ✓ |
+| 2 | Split + fake packet | ✓ | bad checksum | — |
+| 3 | TTL + DNS redirect | — | TTL=3 | ✓ |
+| 4 | Split + DNS redirect | ✓ | — | ✓ |
+| 5 | Aggressive + DNS | ✓ | TTL=4 | ✓ |
+| 6 | Aggressive (no DNS) | ✓ | TTL=4 | — |
+| 7 | TTL only | — | TTL=3 | — |
 
 Start with 1. If it does not help, try 5, then 2 and 3. Which one works depends on the DPI hardware of your provider.
 
@@ -147,7 +148,8 @@ IPv4 and IPv6 are supported (except DNS redirection).
   "method": 1,
   "quic_block": true,
   "dns_server": "77.88.8.8",
-  "dns_port": 1253
+  "dns_port": 1253,
+  "lang": "en"
 }
 ```
 
@@ -157,6 +159,7 @@ IPv4 and IPv6 are supported (except DNS redirection).
 | `quic_block` | Drop QUIC Initial packets |
 | `dns_server` | Alternative DNS server (IPv4). Falls back to the default if empty or invalid |
 | `dns_port` | DNS port |
+| `lang` | `en` or `tr`. Without it, the language of Windows is used |
 
 ### Domain list
 
@@ -198,10 +201,10 @@ The first step is always `tlk-dpi test`.
 **The window closes at once.** Startup errors normally stay on screen with a fix (see [Startup check](#startup-check)).
 If you still cannot see them, run the tool from a terminal opened as administrator.
 
-**`WinDivert.dll mimarisi uyusmuyor`** (wrong DLL architecture). The x86 and x64 DLLs in the WinDivert package share one
+**`WinDivert.dll has the wrong architecture`.** The x86 and x64 DLLs in the WinDivert package share one
 name, and the x86 one does not load into a 64-bit exe. Use `WinDivert.dll` from the x64 (or `x86_64`) folder.
 
-**`WinDivertOpen basarisiz`** (WinDivertOpen failed), by code:
+**`WinDivertOpen failed`**, by code:
 
 | Code | Meaning |
 |---|---|
@@ -215,14 +218,14 @@ name, and the x86 one does not load into a 64-bit exe. Use `WinDivert.dll` from 
 | 1072 | The previous driver is being deleted; restart Windows |
 | 654, 1725, 1753 | The driver does not answer or an old version is loaded; restart Windows |
 
-**`tlk-dpi zaten calisiyor`** (already running). Two copies on the same filters would process every packet twice and
+**`tlk-dpi is already running`.** Two copies on the same filters would process every packet twice and
 break connections, so this is prevented. Stop the running one with `tlk-dpi stop`.
 
 **Sites open, but some are broken.** Some servers react badly to splitting. Use `liste.txt` to touch only the domains
 that are really blocked, or turn QUIC blocking off with `space` and try again.
 
-**Paket (packets) goes up but Bolme (split) stays 0.** Traffic is captured but not changed. If you have a list and
-`Atlanan` (skipped) goes up, the domain does not match the list.
+**Packets goes up but Split stays 0.** Traffic is captured but not changed. If you have a list and
+`Skipped` goes up, the domain does not match the list.
 
 ## Build from source
 

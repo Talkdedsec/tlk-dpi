@@ -56,7 +56,10 @@ pub fn hold_console() {
         return;
     }
 
-    println!("  Kapatmak icin bir tusa basin...");
+    outln!(
+        "  Kapatmak için bir tuşa basın...",
+        "  Press any key to close..."
+    );
     let _ = stdout().flush();
 
     if terminal::enable_raw_mode().is_ok() {

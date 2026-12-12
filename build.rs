@@ -9,7 +9,7 @@ fn main() {
     let target_dir = Path::new(&out_dir)
         .ancestors()
         .nth(3)
-        .expect("target dizini bulunamadi")
+        .expect("target directory not found")
         .to_path_buf();
 
     for file in FILES {
@@ -21,14 +21,14 @@ fn main() {
 
         if !src.exists() {
             println!(
-                "cargo:warning={} yok \u{2014} exe yaninda WinDivert dosyalari olmayacak",
+                "cargo:warning={} is missing \u{2014} the WinDivert files will not be next to the exe",
                 src.display()
             );
             continue;
         }
 
         if let Err(e) = fs::copy(&src, target_dir.join(file)) {
-            println!("cargo:warning={} kopyalanamadi: {}", src.display(), e);
+            println!("cargo:warning={} could not be copied: {}", src.display(), e);
         }
     }
 
@@ -55,7 +55,7 @@ fn embed_uac_manifest() {
     println!("cargo:rerun-if-changed={}", manifest.display());
 
     if !manifest.exists() {
-        panic!("UAC manifest dosyasi bulunamadi: {}", manifest.display());
+        panic!("UAC manifest not found: {}", manifest.display());
     }
 
     if env::var("PROFILE").as_deref() != Ok("release") {
@@ -78,7 +78,7 @@ fn embed_uac_manifest() {
 fn check_dll_arch(dll: &Path) {
     let Ok(data) = fs::read(dll) else { return };
     let Some(machine) = pe_machine(&data) else {
-        println!("cargo:warning={} gecerli bir DLL degil", dll.display());
+        println!("cargo:warning={} is not a valid DLL", dll.display());
         return;
     };
 
@@ -92,8 +92,8 @@ fn check_dll_arch(dll: &Path) {
 
     if machine != expected {
         panic!(
-            "{} mimarisi hedefle uyusmuyor (DLL 0x{:04x}, hedef {} 0x{:04x}).\n\
-             WinDivert paketinin dogru klasorundeki WinDivert.dll dosyasini kopyalayin.",
+            "{} does not match the target architecture (DLL 0x{:04x}, target {} 0x{:04x}).\n\
+             Copy WinDivert.dll from the right folder of the WinDivert package.",
             dll.display(),
             machine,
             target,
