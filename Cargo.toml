@@ -1,7 +1,10 @@
 [package]
 name = "tlk-dpi"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
+description = "DPI bypass tool for Windows, built on WinDivert"
+license = "MIT"
+repository = "https://github.com/Talkdedsec/tlk-dpi"
 
 [dependencies]
 crossterm = "0.27"
