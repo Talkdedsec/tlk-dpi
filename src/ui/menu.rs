@@ -261,8 +261,8 @@ fn draw_compact(out: &mut impl Write, profiles: &[Profile], sel: usize) {
         cursor::MoveTo(0, (profiles.len() + 2) as u16),
         SetForegroundColor(style::DIM),
         Print(t(
-            "\u{2191}\u{2193} seç  enter onayla  l English  q çık",
-            "\u{2191}\u{2193} select  enter confirm  l Türkçe  q quit"
+            "\u{2191}\u{2193} enter  l English  q çık",
+            "\u{2191}\u{2193} enter  l Türkçe  q quit"
         )),
         ResetColor,
     )
@@ -314,6 +314,18 @@ mod tests {
             );
             let row = 4 + p.name().chars().count() + 5;
             assert!(row <= CW, "{:?} adi satira sigmiyor", p);
+        }
+    }
+
+    #[test]
+    fn kucuk_menu_dar_pencereye_sigar() {
+        for l in [Lang::Tr, Lang::En] {
+            lang::set(l);
+            let mut buf = Vec::new();
+            draw_compact(&mut buf, Profile::all(), 0);
+            for line in visible_lines(&buf) {
+                assert!(line.chars().count() <= 28, "{:?}", line);
+            }
         }
     }
 

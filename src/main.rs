@@ -1,4 +1,3 @@
-use crate::lang::t;
 // Makrolari oteki moduller kullanir, once gelmeli
 #[macro_use]
 mod lang;
@@ -10,6 +9,7 @@ mod instance;
 mod service;
 mod ui;
 
+use crate::lang::t;
 use std::env;
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -779,10 +779,10 @@ mod tests {
             "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod -2144206838 / FWP_E_IN_USE): Anti-cheat sürücüsü aktif"
         ));
         assert!(!needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod -2144206839 / FWP_E_ALREADY_EXISTS): Onceki WinDivert WFP alt katmanları temizlenmemis."
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod -2144206839 / FWP_E_ALREADY_EXISTS): Önceki WinDivert WFP alt katmanları temizlenmemiş."
         ));
         assert!(!needs_dll_hint(
-            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod 5): Yonetici hakları gerekli."
+            "TCP 80/443 \u{2014} WinDivertOpen başarısız (kod 5): Yönetici hakları gerekli."
         ));
     }
 }

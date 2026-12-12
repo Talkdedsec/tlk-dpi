@@ -1,4 +1,3 @@
-use crate::lang::t;
 pub mod dns;
 pub mod packet;
 pub mod quic;
@@ -6,6 +5,7 @@ pub mod stats;
 pub mod strategy;
 pub mod windivert;
 
+use crate::lang::t;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 

@@ -1,5 +1,5 @@
 use crate::lang::{t, Lang};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fs;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -156,9 +156,20 @@ pub struct Settings {
     pub dns_server: String,
     #[serde(default = "default_dns_port")]
     pub dns_port: u16,
-    /// Yoksa Windows'un dili kullanılır.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Yoksa ya da tanınmıyorsa Windows'un dili kullanılır.
+    #[serde(
+        default,
+        deserialize_with = "known_lang",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub lang: Option<Lang>,
+}
+
+/// Tanınmayan bir dil bütün dosyayı bozuk saydırmasın.
+fn known_lang<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Lang>, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?
+        .as_str()
+        .and_then(Lang::from_code))
 }
 
 fn yes() -> bool {
@@ -306,6 +317,11 @@ mod tests {
         s.save_to(&path);
         assert_eq!(Settings::load_from(&path).lang(), Lang::En);
         assert_eq!(Settings::load_from(&path).profile(), Profile::Aggressive);
+
+        fs::write(&path, r#"{"method":5,"lang":"de"}"#).unwrap();
+        assert!(!Settings::is_broken_at(&path));
+        assert_eq!(Settings::load_from(&path).lang, None);
+        assert_eq!(Settings::load_from(&path).method, 5);
 
         // Bozuk dosya fark edilir; sifirlama icerigi kenara alir
         fs::write(&path, "{ method: ").unwrap();

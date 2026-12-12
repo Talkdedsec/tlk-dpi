@@ -6,9 +6,11 @@ const FILES: [&str; 2] = ["WinDivert.dll", "WinDivert64.sys"];
 
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
+    // OUT_DIR derinligi cargo surumune gore degisir; `build` klasorunun ustu sabittir
     let target_dir = Path::new(&out_dir)
         .ancestors()
-        .nth(3)
+        .find(|p| p.file_name().is_some_and(|n| n == "build"))
+        .and_then(Path::parent)
         .expect("target directory not found")
         .to_path_buf();
 

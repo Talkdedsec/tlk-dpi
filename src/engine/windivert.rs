@@ -1060,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn başarısız_ilk_acilis_ve_retry_sonrasi_surucu_durdurulur() {
+    fn basarisiz_ilk_acilis_ve_retry_sonrasi_surucu_durdurulur() {
         let mut opens = 0usize;
         let mut cleanups = 0usize;
         let mut stops = 0usize;

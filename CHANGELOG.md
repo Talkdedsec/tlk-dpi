@@ -31,6 +31,8 @@
 - Çalışan hizmet yeniden kurulurken eskisinin kapanması beklenmiyordu;
   kurulum başarısız olup hizmet silinmiş kalabiliyordu.
 - `tlk-dpi stop`, menü ekranında bekleyen örneği kapatamıyordu.
+- Yeni cargo sürümlerinde derleme, WinDivert dosyalarını exe'nin yanına değil
+  `build` klasörüne kopyalıyordu.
 - Yöntem 2'nin sahte paketi: sürücü bozulan checksum'ı onarabiliyor, IPv4'te
   ise bozuk IP başlığı yüzünden paket ilk yönlendiricide düşüyordu. Artık
   yalnızca TCP checksum'ı bozuluyor ve öyle gönderiliyor.

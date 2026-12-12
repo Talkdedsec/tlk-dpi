@@ -398,8 +398,8 @@ fn draw_compact<W: Write>(out: &mut W, profile: Profile, stats: &Stats, secs: u6
         trf!("paket   {}", "packets {}", group(stats.get(&stats.packets))),
         trf!("bölme   {}", "split   {}", group(stats.get(&stats.split))),
         trf!("sahte   {}", "fake    {}", group(stats.get(&stats.fake))),
-        format!("dns    {}", group(stats.get(&stats.dns))),
-        format!("quic   {}", group(stats.get(&stats.quic))),
+        format!("dns     {}", group(stats.get(&stats.dns))),
+        format!("quic    {}", group(stats.get(&stats.quic))),
         t("m yöntem/dil  q durdur", "m method/language  q stop").to_string(),
     ];
     for (i, line) in lines.iter().enumerate() {
@@ -436,6 +436,21 @@ mod tests {
             assert!(text.contains(word), "{} yok", word);
         }
         assert!(!text.contains(|c| "çğıöşüÇĞİÖŞÜ".contains(c)), "{}", text);
+    }
+
+    #[test]
+    fn kucuk_panel_hizali_ve_dar() {
+        for l in [crate::lang::Lang::Tr, crate::lang::Lang::En] {
+            crate::lang::set(l);
+            let mut buf: Vec<u8> = Vec::new();
+            draw_compact(&mut buf, Profile::Standard, &Stats::new(), 0);
+            let lines = visible_lines(&buf);
+            assert!(lines.iter().all(|s| s.chars().count() <= 27), "{:?}", lines);
+            // Ad ve sürümden sonraki altı satır: değerler aynı sütunda
+            for s in &lines[2..8] {
+                assert_eq!(s.chars().position(|c| c == '0'), Some(8), "{:?}", s);
+            }
+        }
     }
 
     #[test]
