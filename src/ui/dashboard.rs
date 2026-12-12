@@ -22,15 +22,25 @@ const INNER: usize = 40;
 const HEIGHT: usize = 22;
 const REFRESH: Duration = Duration::from_millis(200);
 
+/// Canlı durum ekranının çıkış nedeni.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DashboardAction {
+    /// Kullanıcı durdurdu veya motor kendi kendine bitti.
+    Quit,
+    /// Kullanıcı yöntem/QUIC menüsüne dönmek istedi (`m`).
+    OpenMenu,
+}
+
 /// Motor çalışırken canlı durum ekranı. Kullanıcı q/Esc/Ctrl+C ile
-/// durdurduğunda veya motor kendi kendine bittiğinde döner.
+/// durdurduğunda, `m` ile menüyü açmak istediğinde veya motor kendi
+/// kendine bittiğinde döner.
 pub fn run(
     profile: Profile,
     blocklist_size: usize,
     stats: &Stats,
     token: &ShutdownToken,
     done: &AtomicBool,
-) {
+) -> DashboardAction {
     let start = Instant::now();
     let mut out = stdout();
     let mut frame: u64 = 0;
@@ -42,7 +52,7 @@ pub fn run(
 
     loop {
         if done.load(Ordering::Relaxed) {
-            break;
+            return DashboardAction::Quit;
         }
 
         draw(
@@ -59,12 +69,9 @@ pub fn run(
         if poll(REFRESH).unwrap_or(false) {
             match event::read() {
                 Ok(Event::Key(ke)) if ke.kind == KeyEventKind::Press => {
-                    let quit = matches!(ke.code, KeyCode::Char('q' | 'Q') | KeyCode::Esc)
-                        || (ke.code == KeyCode::Char('c')
-                            && ke.modifiers.contains(KeyModifiers::CONTROL));
-                    if quit {
+                    if let Some(action) = action_for_key(ke.code, ke.modifiers) {
                         token.trigger();
-                        break;
+                        return action;
                     }
                 }
                 Ok(Event::Resize(_, _)) => needs_clear = true,
@@ -72,6 +79,18 @@ pub fn run(
             }
         }
     }
+}
+
+fn action_for_key(code: KeyCode, modifiers: KeyModifiers) -> Option<DashboardAction> {
+    let quit = matches!(code, KeyCode::Char('q' | 'Q') | KeyCode::Esc)
+        || (code == KeyCode::Char('c') && modifiers.contains(KeyModifiers::CONTROL));
+    if quit {
+        return Some(DashboardAction::Quit);
+    }
+    if matches!(code, KeyCode::Char('m' | 'M')) && !modifiers.contains(KeyModifiers::CONTROL) {
+        return Some(DashboardAction::OpenMenu);
+    }
+    None
 }
 
 fn draw<W: Write>(
@@ -235,7 +254,7 @@ fn draw<W: Write>(
     y += 1;
 
     // ── İpucu ──
-    row_dim(out, left, y, "  q durdur");
+    row_dim(out, left, y, "  m yontem  \u{00b7}  q durdur");
     y += 1;
 
     // ── Alt kenarlık ──
@@ -369,7 +388,7 @@ fn draw_compact<W: Write>(out: &mut W, profile: Profile, stats: &Stats, secs: u6
         format!("sahte  {}", group(stats.get(&stats.fake))),
         format!("dns    {}", group(stats.get(&stats.dns))),
         format!("quic   {}", group(stats.get(&stats.quic))),
-        "q durdur".to_string(),
+        "m yontem  q durdur".to_string(),
     ];
     for (i, line) in lines.iter().enumerate() {
         queue!(out, cursor::MoveTo(0, i as u16), Print(line)).ok();
@@ -447,5 +466,34 @@ mod tests {
         assert_eq!(clock(3661), "01:01:01");
         assert_eq!(pad_to("abc", 5), "abc  ");
         assert_eq!(pad_to("abcdef", 3), "abc");
+    }
+
+    #[test]
+    fn panel_tuslari_cikis_ve_menu_ayirir() {
+        assert_eq!(
+            action_for_key(KeyCode::Char('q'), KeyModifiers::NONE),
+            Some(DashboardAction::Quit)
+        );
+        assert_eq!(
+            action_for_key(KeyCode::Esc, KeyModifiers::NONE),
+            Some(DashboardAction::Quit)
+        );
+        assert_eq!(
+            action_for_key(KeyCode::Char('c'), KeyModifiers::CONTROL),
+            Some(DashboardAction::Quit)
+        );
+        assert_eq!(
+            action_for_key(KeyCode::Char('m'), KeyModifiers::NONE),
+            Some(DashboardAction::OpenMenu)
+        );
+        assert_eq!(
+            action_for_key(KeyCode::Char('M'), KeyModifiers::SHIFT),
+            Some(DashboardAction::OpenMenu)
+        );
+        assert_eq!(
+            action_for_key(KeyCode::Char('m'), KeyModifiers::CONTROL),
+            None
+        );
+        assert_eq!(action_for_key(KeyCode::Char('x'), KeyModifiers::NONE), None);
     }
 }

@@ -150,21 +150,13 @@ pub fn set_hop_limit(pkt: &mut [u8], layout: Layout, value: u8) {
 
 /// Sahte paketin hedefe ulaşmasını engellemek için checksum'ı boz.
 ///
-/// IPv6'da başlık checksum'ı yoktur — IPv4'teki ofsetleri körlemesine
-/// bozmak kaynak adresi bozardı. Bunun yerine TCP checksum'ı bozuluyor;
-/// paket yine uç nokta tarafından atılır.
+/// TCP checksum'ı bozulur, IP'ninki değil: bozuk IP başlığını ilk
+/// yönlendirici atar ve sahte paket DPI'a hiç ulaşmazdı. TCP checksum'ına
+/// yalnızca uç nokta bakar.
 pub fn corrupt_checksum(pkt: &mut [u8], layout: Layout) {
-    match layout.version {
-        IpVersion::V4 => {
-            pkt[10] ^= 0xFF;
-            pkt[11] ^= 0xFF;
-        }
-        IpVersion::V6 => {
-            let c = layout.ip_hdr + 16;
-            pkt[c] ^= 0xFF;
-            pkt[c + 1] ^= 0xFF;
-        }
-    }
+    // Tek bit: iki baytı birden çevirmek 0x0000 ile 0xFFFF'i eş sayan
+    // birler tümleyeni toplamında geçerli bir değere denk gelebilir
+    pkt[layout.ip_hdr + 16] ^= 0x01;
 }
 
 /// TCP başlık uzunluğu (Data Offset alanı × 4)
@@ -796,7 +788,8 @@ mod tests {
         assert_eq!(pkt[8], 5, "IPv4 TTL ofset 8'de");
 
         corrupt_checksum(&mut pkt, layout);
-        assert_ne!([pkt[10], pkt[11]], [0, 0], "IP checksum bozulmali");
+        assert_eq!([pkt[10], pkt[11]], [0, 0], "IP checksum korunmali");
+        assert_ne!([pkt[36], pkt[37]], [0, 0], "TCP checksum bozulmali");
 
         set_ip_length(&mut pkt, layout);
         assert_eq!(ip_total_length(&pkt) as usize, pkt.len());

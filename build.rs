@@ -33,6 +33,41 @@ fn main() {
     }
 
     check_dll_arch(&PathBuf::from("windivert").join("WinDivert.dll"));
+    embed_uac_manifest();
+}
+
+/// Windows'ta çift tıklandığında otomatik UAC yönetici istemi açılması için
+/// uygulama manifestini release `tlk-dpi` çalıştırılabilirine göm.
+///
+/// Debug/test derlemelerine eklenmez; böylece `cargo test` yönetici yetkisi
+/// istemeden normal terminalde koşmaya devam eder.
+fn embed_uac_manifest() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
+    }
+
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("assets")
+        .join("tlk-dpi.exe.manifest");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+
+    if !manifest.exists() {
+        panic!("UAC manifest dosyasi bulunamadi: {}", manifest.display());
+    }
+
+    if env::var("PROFILE").as_deref() != Ok("release") {
+        return;
+    }
+
+    println!("cargo:rustc-link-arg-bin=tlk-dpi=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg-bin=tlk-dpi=/MANIFESTUAC:NO");
+    println!(
+        "cargo:rustc-link-arg-bin=tlk-dpi=/MANIFESTINPUT:{}",
+        manifest.display()
+    );
 }
 
 /// Paketlenen DLL hedef mimariyle uyuşmuyorsa derlemeyi durdur.

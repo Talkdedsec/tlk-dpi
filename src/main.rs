@@ -8,18 +8,19 @@ mod ui;
 use std::env;
 use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
 
     if args.len() < 2 {
-        interactive_mode();
+        interactive_mode(false);
         return;
     }
 
     match args[1].as_str() {
+        "menu" => interactive_mode(true),
         "start" => {
             let method = parse_method_arg(&args[2..]);
             start_mode(method);
@@ -64,11 +65,12 @@ fn main() {
 /// raporlanır — alternate screen içinde basılan hiçbir şey kalıcı olmaz.
 enum Outcome {
     Cancelled,
+    SwitchMethod,
     Done { secs: u64, packets: u64, split: u64 },
     Failed(String),
 }
 
-fn interactive_mode() {
+fn interactive_mode(open_menu_first: bool) {
     if !is_admin() {
         eprintln!("  tlk-dpi yonetici haklari gerektirir.");
         eprintln!("  Sag tik \u{2192} Yonetici olarak calistir");
@@ -76,30 +78,72 @@ fn interactive_mode() {
         process::exit(1);
     }
 
-    // Kilit kurulamazsa koruma olmadan devam edilir: bir mutex hatası
-    // yüzünden aracı hiç çalıştırmamak yanlış olur.
-    let _lock = match instance::acquire() {
-        instance::Acquired::Held(lock) => Some(lock),
-        instance::Acquired::Unavailable => None,
-        instance::Acquired::AlreadyRunning => {
-            report_already_running();
-            return;
-        }
+    let lock = match acquire_or_take_over() {
+        Some(lock) => lock,
+        None => return,
     };
 
-    // Logo, menü ve çalışma ekranı tek bir alternate screen içinde yaşar.
+    // Tek bir durdurma dinleyicisi açılır; yöntem değiştirilse bile
+    // `tlk-dpi stop` her zaman güncel motoru durdurur.
+    let active_token: Arc<Mutex<Option<engine::ShutdownToken>>> = Arc::new(Mutex::new(None));
+    let stop_requested = Arc::new(AtomicBool::new(false));
+    {
+        let token_slot = Arc::clone(&active_token);
+        let stop_flag = Arc::clone(&stop_requested);
+        instance::listen_for_stop(move || {
+            stop_flag.store(true, Ordering::SeqCst);
+            if let Ok(guard) = token_slot.lock() {
+                if let Some(t) = guard.as_ref() {
+                    t.trigger();
+                }
+            }
+        });
+    }
+
+    // Argümansız açılışta doğrudan kayıtlı yöntemle (varsayılan: Standart)
+    // başlanır; istenirse panelde `m` veya `tlk-dpi menu` ile menü açılır.
     let outcome = {
         let _guard = ui::TermGuard::enter();
-        ui::logo::show_animation();
-        match ui::menu::show() {
-            Some(settings) => run_with_dashboard(&settings),
-            None => Outcome::Cancelled,
+        if !fix_startup_problems(&stop_requested) {
+            return;
+        }
+        let mut settings = if open_menu_first {
+            match ui::menu::show(&stop_requested) {
+                Some(s) => s,
+                None => return,
+            }
+        } else {
+            config::Settings::load()
+        };
+
+        loop {
+            if stop_requested.load(Ordering::SeqCst) {
+                break Outcome::Cancelled;
+            }
+            match run_with_dashboard(&settings, &active_token, &stop_requested) {
+                Outcome::SwitchMethod => match ui::menu::show(&stop_requested) {
+                    Some(next) => settings = next,
+                    None => break Outcome::Cancelled,
+                },
+                Outcome::Failed(msg) => {
+                    if !retry_after_failure(&msg, &stop_requested)
+                        || !fix_startup_problems(&stop_requested)
+                    {
+                        break Outcome::Failed(msg);
+                    }
+                }
+                other => break other,
+            }
         }
     };
     // _guard drop → terminal eski haline döner
 
+    // Motor durdu: özet ekranında tuş beklerken kilidi tutmak, devralmak
+    // isteyen yeni örneği bekletirdi
+    drop(lock);
+
     match outcome {
-        Outcome::Cancelled => {}
+        Outcome::Cancelled | Outcome::SwitchMethod => {}
         Outcome::Done {
             secs,
             packets,
@@ -119,11 +163,99 @@ fn interactive_mode() {
         Outcome::Failed(msg) => {
             eprintln!();
             eprintln!("  Baslatilamadi: {}", msg);
-            print_dll_hint();
-            // Explorer'dan calistirildiysa pencere mesajla birlikte kapanirdi
-            ui::hold_console();
+            maybe_print_dll_hint(&msg);
+            // Kullanici hatayi sorun ekraninda gordu ve cikmayi secti
             process::exit(1);
         }
+    }
+}
+
+/// Tek örnek kilidini al; başka örnek çalışıyorsa durdurmayı öner.
+///
+/// Dış None: kullanıcı çıktı. İç None: kilit kurulamadı, koruma olmadan
+/// devam edilir (bir mutex hatası yüzünden aracı çalıştırmamak yanlış olur).
+fn acquire_or_take_over() -> Option<Option<instance::Lock>> {
+    let mut detail = "Iki ornek paketleri iki kez isler ve baglantilari bozar.";
+    loop {
+        match instance::acquire() {
+            instance::Acquired::Held(lock) => return Some(Some(lock)),
+            instance::Acquired::Unavailable => return Some(None),
+            instance::Acquired::AlreadyRunning => {}
+        }
+
+        let _guard = ui::TermGuard::enter();
+        let options = ["Calisani durdur ve devam et", "Cik"];
+        // Kilit henüz bizde değil: bu ekranı durduracak bir sinyal yok
+        let stop = AtomicBool::new(false);
+        if ui::problem::ask("tlk-dpi zaten calisiyor", detail, &options, &stop) != Some(0) {
+            return None;
+        }
+        if !stop_running_instance() {
+            detail = "Calisan ornek durdurulamadi. Penceresini kapatip tekrar deneyin.";
+        }
+    }
+}
+
+/// Çalışan örneğe durma isteği gönder ve kilidi bırakmasını bekle.
+fn stop_running_instance() -> bool {
+    request_stop();
+    for _ in 0..50 {
+        if !instance::is_running() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
+/// Motor açılmadan görülebilen sorunları çözümüyle birlikte sor.
+/// Kullanıcı çıkmayı seçerse false döner.
+fn fix_startup_problems(stop: &AtomicBool) -> bool {
+    let mut fix_error = None;
+    loop {
+        let (title, detail, label, fix): (_, _, _, fn() -> Result<(), String>) =
+            if let Err(msg) = engine::windivert::check_files() {
+                (
+                    "WinDivert dosyalari eksik ya da bozuk",
+                    msg,
+                    "Dosyalari onar ve devam et",
+                    engine::windivert::restore_files,
+                )
+            } else if config::Settings::is_broken() {
+                (
+                    "Ayar dosyasi okunamiyor",
+                    "Eski dosya config.json.bozuk adiyla saklanir.".to_string(),
+                    "Standart ayarlara don ve devam et",
+                    || config::Settings::reset().map_err(|e| format!("Sifirlanamadi: {}", e)),
+                )
+            } else {
+                return true;
+            };
+
+        let detail = fix_error.take().unwrap_or(detail);
+        if ui::problem::ask(title, &detail, &[label, "Cik"], stop) != Some(0) {
+            return false;
+        }
+        fix_error = fix().err();
+    }
+}
+
+/// Motor başlamadı ya da çalışırken durdu: tekrar denensin mi?
+fn retry_after_failure(msg: &str, stop: &AtomicBool) -> bool {
+    let mut options = vec!["Tekrar dene"];
+    // Anti-cheat açıkken sürücüyü sıfırlamak işe yaramaz, oyunun kapanması gerekir
+    if engine::windivert::active_anticheat_drivers().is_empty() {
+        options.push("WinDivert surucusunu sifirla ve tekrar dene");
+    }
+    options.push("Cik");
+
+    match ui::problem::ask("Baslatilamadi", msg, &options, stop) {
+        Some(0) => true,
+        Some(1) if options.len() == 3 => {
+            engine::windivert::cleanup_stale_driver();
+            true
+        }
+        _ => false,
     }
 }
 
@@ -138,7 +270,11 @@ fn report_already_running() {
 }
 
 /// Motoru arka thread'de çalıştırıp canlı durum ekranını göster.
-fn run_with_dashboard(settings: &config::Settings) -> Outcome {
+fn run_with_dashboard(
+    settings: &config::Settings,
+    active_token: &Arc<Mutex<Option<engine::ShutdownToken>>>,
+    stop_requested: &Arc<AtomicBool>,
+) -> Outcome {
     let engine = match engine::Engine::new(settings) {
         Ok(e) => e,
         Err(e) => return Outcome::Failed(e),
@@ -150,9 +286,12 @@ fn run_with_dashboard(settings: &config::Settings) -> Outcome {
     // Motor thread'e tasinmadan once okunmali
     let blocklist_size = engine.blocklist_size();
 
-    // `tlk-dpi stop` baska bir pencereden durdurabilsin
-    let remote = token.clone();
-    instance::listen_for_stop(move || remote.trigger());
+    if let Ok(mut guard) = active_token.lock() {
+        *guard = Some(token.clone());
+    }
+    if stop_requested.load(Ordering::SeqCst) {
+        token.trigger();
+    }
 
     let done = Arc::new(AtomicBool::new(false));
 
@@ -164,10 +303,20 @@ fn run_with_dashboard(settings: &config::Settings) -> Outcome {
     });
 
     let started = Instant::now();
-    ui::dashboard::run(profile, blocklist_size, &stats, &token, &done);
+    let action = ui::dashboard::run(profile, blocklist_size, &stats, &token, &done);
 
-    match worker.join() {
+    let worker_result = worker.join();
+    if let Ok(mut guard) = active_token.lock() {
+        *guard = None;
+    }
+
+    match worker_result {
         Ok(Err(msg)) => Outcome::Failed(msg),
+        _ if action == ui::dashboard::DashboardAction::OpenMenu
+            && !stop_requested.load(Ordering::SeqCst) =>
+        {
+            Outcome::SwitchMethod
+        }
         _ => Outcome::Done {
             secs: started.elapsed().as_secs(),
             packets: stats.get(&stats.packets),
@@ -223,7 +372,7 @@ fn start_plain(settings: &config::Settings) {
         Ok(e) => e,
         Err(e) => {
             eprintln!("  Baslatilamadi: {}", e);
-            print_dll_hint();
+            maybe_print_dll_hint(&e);
             ui::hold_console();
             process::exit(1);
         }
@@ -282,23 +431,20 @@ fn spawn_reporter(
 /// Çalışan örneği durdur. Hizmet de etkileşimli örnek de aynı
 /// adlandırılmış olayı dinlediği için ikisi için de çalışır.
 fn stop_mode() {
-    if instance::send_stop() {
+    if request_stop() {
         println!("  \u{2713} Durdurma sinyali gonderildi.");
-        return;
-    }
-
-    // Olay yoksa hizmet SCM uzerinden durdurulmayi bekliyor olabilir
-    let stopped = std::process::Command::new("sc")
-        .args(["stop", "tlk-dpi"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-
-    if stopped {
-        println!("  \u{2713} Hizmet durduruldu.");
     } else {
         eprintln!("  Calisan tlk-dpi bulunamadi.");
     }
+}
+
+fn request_stop() -> bool {
+    // Olay yoksa hizmet SCM uzerinden durdurulmayi bekliyor olabilir
+    instance::send_stop()
+        || std::process::Command::new("sc")
+            .args(["stop", "tlk-dpi"])
+            .output()
+            .is_ok_and(|o| o.status.success())
 }
 
 fn status_mode() {
@@ -383,18 +529,30 @@ fn diagnose_mode() {
     ui::hold_console();
 }
 
-fn print_dll_hint() {
-    eprintln!();
-    eprintln!("  WinDivert.dll ve WinDivert64.sys dosyalarinin");
-    eprintln!("  exe ile ayni klasorde oldugundan emin olun.");
+fn needs_dll_hint(msg: &str) -> bool {
+    msg.contains("WinDivert.dll")
+        || msg.contains("WinDivert64.sys")
+        || msg.contains("bulunamadi")
+        || msg.contains("yuklenemedi")
+        || msg.contains("(kod 2)")
+        || msg.contains("(kod 126)")
+}
+
+fn maybe_print_dll_hint(msg: &str) {
+    if needs_dll_hint(msg) {
+        eprintln!();
+        eprintln!("  WinDivert.dll ve WinDivert64.sys dosyalarinin");
+        eprintln!("  exe ile ayni klasorde oldugundan emin olun.");
+    }
 }
 
 fn print_help() {
     println!("  tlk-dpi {} - DPI asma araci", ui::VERSION);
     println!();
     println!("  Kullanim:");
-    println!("    tlk-dpi              Etkilesimli menu");
-    println!("    tlk-dpi start [-m N] Dogrudan baslat (N: 1-7)");
+    println!("    tlk-dpi              Dogrudan baslat (kayitli/Standart yontem)");
+    println!("    tlk-dpi menu         Yontem secim menusu");
+    println!("    tlk-dpi start [-m N] Konsol modunda baslat (N: 1-7)");
     println!("    tlk-dpi stop         Durdur");
     println!("    tlk-dpi status       Durum goster");
     println!("    tlk-dpi test         Kurulumu dogrula");
@@ -419,11 +577,28 @@ fn parse_method_arg(args: &[String]) -> Option<usize> {
 }
 
 fn is_admin() -> bool {
-    std::process::Command::new("net")
-        .args(["session"])
-        .stdout(process::Stdio::null())
-        .stderr(process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dll_ipucu_yalnizca_dosya_hatalarinda_gosterilir() {
+        assert!(needs_dll_hint("WinDivert.dll bulunamadi."));
+        assert!(needs_dll_hint("WinDivertOpen bulunamadi: symbol not found"));
+        assert!(needs_dll_hint(
+            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod 2): WinDivert64.sys bulunamadi"
+        ));
+        assert!(!needs_dll_hint(
+            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod -2144206838 / FWP_E_IN_USE): Anti-cheat surucusu aktif"
+        ));
+        assert!(!needs_dll_hint(
+            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod -2144206839 / FWP_E_ALREADY_EXISTS): Onceki WinDivert WFP alt katmanlari temizlenmemis."
+        ));
+        assert!(!needs_dll_hint(
+            "TCP 80/443 \u{2014} WinDivertOpen basarisiz (kod 5): Yonetici haklari gerekli."
+        ));
+    }
 }

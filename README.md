@@ -25,7 +25,7 @@ desteği vardır. Tek bir exe, yanında iki WinDivert dosyası.
 │  ▸ dns    api.example.net              │
 │  ▸ bolme  media.example.org            │
 │                                        │
-│  q durdur                              │
+│  m yontem  ·  q durdur                 │
 ╰────────────────────────────────────────╯
 ```
 
@@ -56,7 +56,8 @@ bkz. [Sorun giderme](#sorun-giderme).
 ## Kullanım
 
 ```
-tlk-dpi                  Etkileşimli menü + canlı durum ekranı
+tlk-dpi                  Doğrudan başlat + canlı durum ekranı
+tlk-dpi menu             Önce yöntem menüsünü aç
 tlk-dpi start [-m N]     Doğrudan başlat (N: 1-7)
 tlk-dpi stop             Çalışan örneği durdur
 tlk-dpi status           Durum göster
@@ -68,6 +69,24 @@ tlk-dpi service remove   Hizmeti kaldır
 Araç ön planda çalışır: pencere açık kaldıkça etkindir, kapatılınca durur.
 Arka plana geçmez — kalıcı çalışma için hizmet kurun.
 
+İlk açılışta **Standart** yöntemle başlar. Durum ekranında `m` ile başka bir
+yöntem seçerseniz o kaydedilir ve siz değiştirene kadar her açılışta kullanılır.
+
+### Açılış kontrolü
+
+Açılışta bir sorun bulunursa çözümüyle birlikte sorulur. `enter` önerilen
+çözümü uygular; numara tuşu ya da fare tıklaması da seçer.
+
+| Sorun | Çözüm |
+|---|---|
+| WinDivert dosyaları eksik ya da bozuk | Exe içindeki kopyadan yeniden yazılır |
+| Başka bir tlk-dpi çalışıyor | Çalışan durdurulur, bu pencere devam eder |
+| `config.json` okunamıyor | Dosya kenara alınır, Standart ayarlara dönülür |
+| Motor başlatılamadı | Tekrar denenir ya da WinDivert sürücüsü sıfırlanır |
+
+Sürücüyü sıfırlamak, aynı sürücüyü kullanan başka araçları (GoodbyeDPI gibi)
+da durdurur.
+
 ### Klavye
 
 | Tuş | Menüde | Durum ekranında |
@@ -76,6 +95,7 @@ Arka plana geçmez — kalıcı çalışma için hizmet kurun.
 | `1`–`7` | Yöntemi seç ve başlat | — |
 | `space` | QUIC engellemeyi aç/kapat | — |
 | `enter` | Onayla | — |
+| `m` | — | Yöntem menüsünü aç |
 | `q` / `Esc` / `Ctrl+C` | Çık | Durdur |
 
 Seçilen yöntem ve QUIC ayarı kaydedilir; menü bir dahaki açılışta son
@@ -193,10 +213,9 @@ Hizmet konsolsuz çalıştığından günlüğü dosyaya yazar:
 
 İlk adım her zaman `tlk-dpi test`.
 
-**Seçim yaptıktan sonra pencere kapanıyor.** Exe'ye çift tıklayarak ya da
-sağ tık → yönetici olarak çalıştırarak açtıysanız, hata mesajı pencere
-kapanırken kaybolur. Araç bu durumu algılayıp tuş bekler, ama yine de
-göremiyorsanız bir terminalden çalıştırın.
+**Pencere açılır açılmaz kapanıyor.** Başlatma hataları normalde çözümüyle
+birlikte ekranda kalır (bkz. [Açılış kontrolü](#açılış-kontrolü)). Yine de
+göremiyorsanız yönetici olarak açılmış bir terminalden çalıştırın.
 
 **`WinDivert.dll mimarisi uyusmuyor`.** WinDivert paketinde x86 ve x64
 DLL'lerinin adı aynıdır; x86 olanı 64-bit exe ile yüklenmez. Paketin x64

@@ -1,5 +1,33 @@
 # Değişiklikler
 
+## Yayınlanmadı
+
+**Eklenenler**
+
+- Açılış kontrolü: eksik ya da bozuk WinDivert dosyaları, çalışan başka bir
+  örnek, okunamayan ayar dosyası ve başlatma hataları tek tuşluk çözümüyle
+  birlikte soruluyor. WinDivert dosyaları bunun için exe'ye de gömüldü.
+- Argümansız `tlk-dpi` artık menüyü beklemeden kayıtlı yöntemle (ilk açılışta
+  Standart) başlıyor. Menü `tlk-dpi menu` ile ya da panelde `m` ile açılıyor.
+- Çift tıklayınca Windows yönetici izni soruyor.
+- WinDivert'i engelleyen anti-cheat sürücüleri tanınıp adıyla bildiriliyor;
+  takılı kalmış sürücü kaydı otomatik temizleniyor.
+
+**Düzeltmeler**
+
+- Yönetici hakkı artık `net session` ile değil doğrudan Windows'a sorularak
+  anlaşılıyor; "Server" hizmeti kapalıyken araç hiç açılmıyordu.
+
+- Hizmet kurulurken seçilen yöntemi ve QUIC ayarını okumuyor, hep
+  varsayılanla çalışıyordu. Özel DNS sunucusu ve portu da artık hizmete
+  aktarılıyor. Kurulu hizmeti yeniden kurun: `tlk-dpi service install`.
+- Çalışan hizmet yeniden kurulurken eskisinin kapanması beklenmiyordu;
+  kurulum başarısız olup hizmet silinmiş kalabiliyordu.
+- `tlk-dpi stop`, menü ekranında bekleyen örneği kapatamıyordu.
+- Yöntem 2'nin sahte paketi: sürücü bozulan checksum'ı onarabiliyor, IPv4'te
+  ise bozuk IP başlığı yüzünden paket ilk yönlendiricide düşüyordu. Artık
+  yalnızca TCP checksum'ı bozuluyor ve öyle gönderiliyor.
+
 ## 0.1.2
 
 **Eklenenler**

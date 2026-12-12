@@ -120,7 +120,22 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
         }
     };
 
-    for (name, filter, prio) in filters(settings) {
+    let anticheat = windivert::active_anticheat_drivers();
+    if anticheat.is_empty() {
+        report.push(("Cakisan anti-cheat surucusu yok".to_string(), Ok(())));
+    } else {
+        report.push((
+            "Cakisan anti-cheat surucusu".to_string(),
+            Err(format!(
+                "Aktif: {} \u{2014} oyun/anti-cheat kapatilmadan WinDivert acilamaz.",
+                anticheat.join(", ")
+            )),
+        ));
+    }
+
+    let layer_filters = filters(settings);
+    let mut attempted_open = false;
+    for (idx, (name, filter, prio)) in layer_filters.into_iter().enumerate() {
         // Filtreyi önce ayrı doğrula: WinDivertOpen yetki istediği için
         // sözdizimi hatası ile yetki hatası aksi halde ayırt edilemez.
         report.push((
@@ -128,7 +143,10 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
             wd.compile_filter(&filter, 0),
         ));
 
-        let result = match wd.open(&filter, 0, prio, 0) {
+        // Kurtarma yalnizca ilk katmanda (tek sefer) denenir; sonrakiler
+        // ayni hatada tekrar cleanup dongusune girmez.
+        attempted_open = true;
+        let result = match wd.open_layer(&filter, 0, prio, 0, idx == 0) {
             Ok(h) => {
                 wd.close(h);
                 Ok(())
@@ -136,6 +154,10 @@ pub fn diagnose(settings: &Settings) -> Vec<(String, Result<(), String>)> {
             Err(e) => Err(e),
         };
         report.push((format!("{} katmani acildi", name), result));
+    }
+
+    if attempted_open {
+        windivert::stop_driver();
     }
 
     report
@@ -153,12 +175,15 @@ impl Engine {
         let mut opened: Vec<SafeHandle> = Vec::new();
 
         for (name, filter, prio) in filters(settings) {
-            let handle = match wd.open(&filter, 0, prio, 0) {
+            let handle = match wd.open_layer(&filter, 0, prio, 0, opened.is_empty()) {
                 Ok(h) => SafeHandle(h),
                 Err(e) => {
                     // Açılan handle'lar hata halinde sızmamalı
                     for h in &opened {
                         wd.close(h.0);
+                    }
+                    if !opened.is_empty() {
+                        windivert::stop_driver();
                     }
                     return Err(format!("{} \u{2014} {}", name, e));
                 }
@@ -270,6 +295,7 @@ impl Engine {
         for h in self.all_handles() {
             self.wd.close(h.0);
         }
+        windivert::stop_driver();
 
         result
     }

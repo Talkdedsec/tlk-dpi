@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Profile {
@@ -169,15 +169,42 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load() -> Self {
-        fs::read_to_string(config_path())
+        Self::load_from(&config_path())
+    }
+
+    fn load_from(path: &Path) -> Self {
+        fs::read(path)
             .ok()
-            .and_then(|data| serde_json::from_str(&data).ok())
+            .and_then(|data| serde_json::from_slice(&data).ok())
             .unwrap_or_default()
     }
 
+    /// Dosya var ama okunamıyor mu? `load` bu durumda sessizce varsayılana
+    /// düşer ve kullanıcının seçimi kaybolmuş görünür.
+    pub fn is_broken() -> bool {
+        Self::is_broken_at(&config_path())
+    }
+
+    fn is_broken_at(path: &Path) -> bool {
+        fs::read(path).is_ok_and(|data| serde_json::from_slice::<Self>(&data).is_err())
+    }
+
+    /// Bozuk dosyayı `config.json.bozuk` adıyla kenara al; dosya yokken
+    /// varsayılan (Standart) geçerlidir.
+    pub fn reset() -> std::io::Result<()> {
+        Self::reset_at(&config_path())
+    }
+
+    fn reset_at(path: &Path) -> std::io::Result<()> {
+        fs::rename(path, path.with_extension("json.bozuk"))
+    }
+
     pub fn save(&self) {
+        self.save_to(&config_path());
+    }
+
+    fn save_to(&self, path: &Path) {
         if let Ok(data) = serde_json::to_string_pretty(self) {
-            let path = config_path();
             if let Some(parent) = path.parent() {
                 let _ = fs::create_dir_all(parent);
             }
@@ -227,5 +254,37 @@ fn config_path() -> PathBuf {
         path
     } else {
         PathBuf::from("config.json")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standart_varsayilan_kalir_secim_kalici_olur() {
+        let dir = std::env::temp_dir().join(format!("tlk-dpi-ayar-{}", std::process::id()));
+        let path = dir.join("config.json");
+
+        // Hic secim yapilmadi: her acilis Standart
+        assert_eq!(Settings::load_from(&path).profile(), Profile::Standard);
+        assert!(!Settings::is_broken_at(&path), "olmayan dosya bozuk sayilmaz");
+
+        // Secim sonraki acilislarda korunur
+        let mut s = Settings::load_from(&path);
+        s.method = Profile::Aggressive.index();
+        s.save_to(&path);
+        assert_eq!(Settings::load_from(&path).profile(), Profile::Aggressive);
+        assert!(!Settings::is_broken_at(&path));
+
+        // Bozuk dosya fark edilir; sifirlama icerigi kenara alir
+        fs::write(&path, "{ method: ").unwrap();
+        assert!(Settings::is_broken_at(&path));
+        Settings::reset_at(&path).unwrap();
+        assert!(!Settings::is_broken_at(&path));
+        assert_eq!(Settings::load_from(&path).profile(), Profile::Standard);
+        assert!(dir.join("config.json.bozuk").exists());
+
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

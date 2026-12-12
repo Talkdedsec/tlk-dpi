@@ -1,8 +1,9 @@
 use std::io::{stdout, Write};
+use std::sync::atomic::AtomicBool;
 
 use crossterm::{
     cursor,
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{Event, KeyCode, KeyEventKind, KeyModifiers},
     execute, queue,
     style::{Print, ResetColor, SetBackgroundColor, SetForegroundColor},
     terminal::{self, ClearType},
@@ -10,7 +11,7 @@ use crossterm::{
 
 use crate::config::{Profile, Settings};
 use crate::ui::style;
-use crate::ui::{pad_to, VERSION};
+use crate::ui::{next_event, pad_to, VERSION};
 
 /// İçerik genişliği — en uzun profil açıklaması girintisiyle birlikte sığmalı
 /// (`aciklamalar_sigar` testi bunu sınar).
@@ -18,7 +19,7 @@ const CW: usize = 44;
 
 /// Menüyü göster. Seçim yapılırsa Some(Settings), çıkışta None döner.
 /// Alternate screen ve raw mode aktif olmalı (TermGuard).
-pub fn show() -> Option<Settings> {
+pub fn show(stop: &AtomicBool) -> Option<Settings> {
     let profiles = Profile::all();
     let mut settings = Settings::load();
     let saved = settings.profile();
@@ -30,10 +31,7 @@ pub fn show() -> Option<Settings> {
     draw(&mut out, profiles, sel, saved, &settings);
 
     loop {
-        let ev = match event::read() {
-            Ok(ev) => ev,
-            Err(_) => return None,
-        };
+        let ev = next_event(stop)?;
 
         let mut confirm = None;
         match ev {

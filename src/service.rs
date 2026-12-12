@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::config::Settings;
+use crate::engine::windivert::{self, query_service_state};
 use crate::engine::{Engine, ShutdownToken};
 use crate::instance;
 
@@ -36,20 +38,22 @@ pub fn install() -> bool {
     };
 
     let settings = Settings::load();
-    let mut bin_path = format!("\"{}\" service run -m {}", exe.display(), settings.method);
-    if !settings.quic_block {
-        bin_path.push_str(" --no-quic");
-    }
+    let bin_path = format!(
+        "\"{}\" service run {}",
+        exe.display(),
+        service_args(&settings).join(" ")
+    );
 
     // Varsa önceki kurulumu temizle
-    let _ = Command::new("sc").args(["stop", SERVICE_NAME]).output();
+    stop_and_wait();
     let _ = Command::new("sc").args(["delete", SERVICE_NAME]).output();
 
     let created = Command::new("sc")
         .args([
             "create",
             SERVICE_NAME,
-            &format!("binPath= {}", bin_path),
+            "binPath=",
+            &bin_path,
             "start=",
             "auto",
             "DisplayName=",
@@ -103,8 +107,23 @@ pub fn install() -> bool {
     }
 }
 
-pub fn remove() -> bool {
+/// Hizmeti durdur ve gerçekten durmasını bekle.
+///
+/// `sc stop` beklemeden döner. Süreç kapanmadan silinen hizmet yalnızca
+/// silinmek üzere işaretlenir ve ardından gelen `sc create` 1072 ile
+/// başarısız olur: eski hizmet gider, yenisi kurulmaz.
+fn stop_and_wait() {
     let _ = Command::new("sc").args(["stop", SERVICE_NAME]).output();
+    for _ in 0..75 {
+        if query_service_state(SERVICE_NAME) != windivert::ServiceState::ActiveOrPending {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+pub fn remove() -> bool {
+    stop_and_wait();
 
     match Command::new("sc").args(["delete", SERVICE_NAME]).output() {
         Ok(o) if o.status.success() => {
@@ -138,13 +157,13 @@ pub fn run() {
     }
 }
 
-fn service_main(arguments: Vec<OsString>) {
-    if let Err(e) = serve(arguments) {
+fn service_main(_arguments: Vec<OsString>) {
+    if let Err(e) = serve() {
         log(&format!("hizmet hatasi: {}", e));
     }
 }
 
-fn serve(arguments: Vec<OsString>) -> Result<(), windows_service::Error> {
+fn serve() -> Result<(), windows_service::Error> {
     // Durdurma isteği motor kurulmadan da gelebilir; bayrak o yarışı kapatır.
     let token: Arc<Mutex<Option<ShutdownToken>>> = Arc::new(Mutex::new(None));
     let stop_requested = Arc::new(AtomicBool::new(false));
@@ -185,7 +204,10 @@ fn serve(arguments: Vec<OsString>) -> Result<(), windows_service::Error> {
         ServiceExitCode::Win32(0),
     )?;
 
-    let settings = settings_from_args(&arguments);
+    // binPath argümanları sürecin komut satırındadır; service_main'e gelen
+    // liste yalnızca StartService çağrısının argümanlarını taşır.
+    let args: Vec<String> = std::env::args().collect();
+    let settings = parse_service_args(&args);
 
     // Etkilesimli bir ornek calisiyorsa hizmet baslamamali: ikisi birden
     // ayni filtrelere baglanirsa her paket iki kez islenir.
@@ -257,17 +279,27 @@ fn serve(arguments: Vec<OsString>) -> Result<(), windows_service::Error> {
     Ok(())
 }
 
-/// Hizmetin ayarları yalnızca komut satırından gelir.
-fn settings_from_args(arguments: &[OsString]) -> Settings {
-    let args: Vec<String> = arguments
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    parse_service_args(&args)
+/// Ayarları hizmetin komut satırına çevir; `parse_service_args` geri okur.
+fn service_args(settings: &Settings) -> Vec<String> {
+    // Ham dns_server değil ayrıştırılmış adres yazılır: config.json'daki
+    // serbest metin SYSTEM komut satırına argüman sokamamalı.
+    let dns = settings.dns();
+    let mut args = vec![
+        "-m".to_string(),
+        settings.method.to_string(),
+        "--dns".to_string(),
+        Ipv4Addr::from(dns.addr).to_string(),
+        "--dns-port".to_string(),
+        dns.port.to_string(),
+    ];
+    if !settings.quic_block {
+        args.push("--no-quic".to_string());
+    }
+    args
 }
 
-/// `-m N` ve `--no-quic` bayraklarını ayarlara çevir.
-pub fn parse_service_args(args: &[String]) -> Settings {
+/// Hizmet komut satırındaki bayrakları ayarlara çevir.
+fn parse_service_args(args: &[String]) -> Settings {
     let mut settings = Settings::default();
 
     for (i, arg) in args.iter().enumerate() {
@@ -275,6 +307,16 @@ pub fn parse_service_args(args: &[String]) -> Settings {
             "-m" | "--method" => {
                 if let Some(n) = args.get(i + 1).and_then(|v| v.parse::<usize>().ok()) {
                     settings.method = n;
+                }
+            }
+            "--dns" => {
+                if let Some(addr) = args.get(i + 1) {
+                    settings.dns_server = addr.clone();
+                }
+            }
+            "--dns-port" => {
+                if let Some(port) = args.get(i + 1).and_then(|v| v.parse().ok()) {
+                    settings.dns_port = port;
                 }
             }
             "--no-quic" => settings.quic_block = false,
@@ -380,6 +422,28 @@ mod tests {
         // Bozuk deger varsayilani bozmamali
         let s = parse_service_args(&["-m".into(), "abc".into()]);
         assert_eq!(s.method, 1);
+    }
+
+    #[test]
+    fn kurulan_ayarlar_hizmette_aynen_okunur() {
+        let saved = Settings {
+            method: 5,
+            quic_block: false,
+            dns_server: "9.9.9.9".into(),
+            dns_port: 9953,
+        };
+        let s = parse_service_args(&service_args(&saved));
+        assert_eq!(s.method, 5);
+        assert!(!s.quic_block);
+        assert_eq!(s.dns().addr, [9, 9, 9, 9]);
+        assert_eq!(s.dns().port, 9953);
+
+        // Serbest metin komut satirina sizmamali
+        let dirty = Settings {
+            dns_server: "1.1.1.1 --no-quic".into(),
+            ..Settings::default()
+        };
+        assert!(!service_args(&dirty).join(" ").contains("--no-quic"));
     }
 
     #[test]

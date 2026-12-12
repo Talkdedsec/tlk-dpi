@@ -1,9 +1,14 @@
 pub mod dashboard;
 pub mod logo;
 pub mod menu;
+pub mod problem;
 pub mod style;
 
 use std::io::{stdout, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use crossterm::event::{self, Event};
 use crossterm::{cursor, execute, terminal};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -74,6 +79,19 @@ pub fn hold_console() {
     }
 }
 
+/// Sıradaki giriş olayını bekle. `stop` kalkarsa ya da okuma bozulursa None.
+///
+/// Doğrudan `event::read` süresiz bloke olur; `tlk-dpi stop` o sırada
+/// açık duran bir ekranı kapatamazdı.
+pub fn next_event(stop: &AtomicBool) -> Option<Event> {
+    while !stop.load(Ordering::SeqCst) {
+        if event::poll(Duration::from_millis(200)).ok()? {
+            return event::read().ok();
+        }
+    }
+    None
+}
+
 /// Bekleyen giriş olaylarını at.
 ///
 /// Logo animasyonu tuşa basılarak atlandığında basma/bırakma olayları
@@ -81,7 +99,6 @@ pub fn hold_console() {
 /// sanar ve menü kazara kapanabilir.
 pub fn drain_input() {
     use crossterm::event::{poll, read};
-    use std::time::Duration;
 
     while poll(Duration::from_millis(0)).unwrap_or(false) {
         if read().is_err() {
