@@ -199,7 +199,12 @@ mod tests {
         let before = &text[..text.find(OPTIONS[0]).unwrap()];
         let end = before.rfind('H').unwrap();
         let start = before[..end].rfind('[').unwrap() + 1;
-        let row: u16 = before[start..end].split(';').next().unwrap().parse().unwrap();
+        let row: u16 = before[start..end]
+            .split(';')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
         assert_eq!(row - 1, first);
 
         assert_eq!(option_at(first, first, 2), Some(0));

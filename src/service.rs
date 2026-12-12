@@ -82,7 +82,11 @@ pub fn install() -> bool {
     println!("  \u{25b8} Yontem: {}", settings.profile().name());
     println!(
         "  \u{25b8} QUIC engelle: {}",
-        if settings.quic_block { "acik" } else { "kapali" }
+        if settings.quic_block {
+            "acik"
+        } else {
+            "kapali"
+        }
     );
     println!("  \u{25b8} Ayar degistirince yeniden kurun.");
     println!("  \u{25b8} Gunluk: {}", log_path().display());
@@ -170,8 +174,8 @@ fn serve() -> Result<(), windows_service::Error> {
 
     let handler_token = Arc::clone(&token);
     let handler_stop = Arc::clone(&stop_requested);
-    let status_handle = service_control_handler::register(SERVICE_NAME, move |control| {
-        match control {
+    let status_handle =
+        service_control_handler::register(SERVICE_NAME, move |control| match control {
             ServiceControl::Stop | ServiceControl::Shutdown => {
                 handler_stop.store(true, Ordering::SeqCst);
                 if let Ok(guard) = handler_token.lock() {
@@ -183,8 +187,7 @@ fn serve() -> Result<(), windows_service::Error> {
             }
             ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
             _ => ServiceControlHandlerResult::NotImplemented,
-        }
-    })?;
+        })?;
 
     let report = |state: ServiceState, accept: ServiceControlAccept, exit: ServiceExitCode| {
         status_handle.set_service_status(ServiceStatus {
@@ -410,12 +413,7 @@ mod tests {
         assert_eq!(s.method, 1);
         assert!(s.quic_block, "varsayilan QUIC engelleme acik");
 
-        let s = parse_service_args(&[
-            "run".into(),
-            "-m".into(),
-            "5".into(),
-            "--no-quic".into(),
-        ]);
+        let s = parse_service_args(&["run".into(), "-m".into(), "5".into(), "--no-quic".into()]);
         assert_eq!(s.method, 5);
         assert!(!s.quic_block);
 

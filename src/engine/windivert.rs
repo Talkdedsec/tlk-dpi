@@ -15,7 +15,6 @@ pub struct SafeHandle(pub WinDivertHandle);
 unsafe impl Send for SafeHandle {}
 unsafe impl Sync for SafeHandle {}
 
-
 const INVALID_HANDLE: WinDivertHandle = -1isize as WinDivertHandle;
 
 /// Windows ERROR_NO_DATA — shutdown sonrası recv bu kodla döner.
@@ -62,16 +61,9 @@ type FnSend =
     unsafe extern "C" fn(WinDivertHandle, *const u8, u32, *mut u32, *const WinDivertAddress) -> i32;
 type FnClose = unsafe extern "C" fn(WinDivertHandle) -> i32;
 type FnShutdown = unsafe extern "C" fn(WinDivertHandle, i32) -> i32;
-type FnCalcChecksums =
-    unsafe extern "C" fn(*mut u8, u32, *mut WinDivertAddress, u64) -> i32;
-type FnCompileFilter = unsafe extern "C" fn(
-    *const i8,
-    i32,
-    *mut u8,
-    u32,
-    *mut *const i8,
-    *mut u32,
-) -> i32;
+type FnCalcChecksums = unsafe extern "C" fn(*mut u8, u32, *mut WinDivertAddress, u64) -> i32;
+type FnCompileFilter =
+    unsafe extern "C" fn(*const i8, i32, *mut u8, u32, *mut *const i8, *mut u32) -> i32;
 
 /// WINDIVERT_SHUTDOWN_BOTH — hem recv hem send tarafını kapatır.
 /// Bekleyen WinDivertRecv çağrıları ERROR_NO_DATA ile hemen döner.
@@ -267,8 +259,7 @@ impl WinDivertLib {
     /// WinDivertOpen yönetici hakkı gerektirdiği için filtre hatası ile
     /// yetki hatası birbirine karışır; bu çağrı ayrıcalık istemez.
     pub fn compile_filter(&self, filter: &str, layer: i32) -> Result<(), String> {
-        let c_filter =
-            CString::new(filter).map_err(|_| "Filtre null byte iceriyor".to_string())?;
+        let c_filter = CString::new(filter).map_err(|_| "Filtre null byte iceriyor".to_string())?;
 
         let mut err_ptr: *const i8 = std::ptr::null();
         let mut err_pos: u32 = 0;
@@ -295,7 +286,10 @@ impl WinDivertLib {
                 .to_string_lossy()
                 .into_owned()
         };
-        Err(format!("filtre gecersiz ({}. karakter): {}", err_pos, reason))
+        Err(format!(
+            "filtre gecersiz ({}. karakter): {}",
+            err_pos, reason
+        ))
     }
 
     pub fn calc_checksums(&self, buf: &mut [u8], addr: &mut WinDivertAddress) {
@@ -408,7 +402,11 @@ where
     };
 
     let check_ac = is_wfp_conflict_code(code) || (allow_recovery && is_recoverable_code(code));
-    let anticheat = if check_ac { get_anticheat() } else { Vec::new() };
+    let anticheat = if check_ac {
+        get_anticheat()
+    } else {
+        Vec::new()
+    };
 
     if !anticheat.is_empty() {
         if allow_recovery {
@@ -518,7 +516,10 @@ fn format_open_error(code: i32, raw_msg: &str, anticheat: &[String]) -> String {
 
 /// Sistemde şu an çalışan bilinen çekirdek anti-cheat sürücülerini döndür.
 pub fn active_anticheat_drivers() -> Vec<String> {
-    let Ok(output) = Command::new("sc").args(["query", "type=", "driver"]).output() else {
+    let Ok(output) = Command::new("sc")
+        .args(["query", "type=", "driver"])
+        .output()
+    else {
         return Vec::new();
     };
     if !output.status.success() {
@@ -548,7 +549,11 @@ fn find_anticheat_in(active_drivers: &[String]) -> Vec<String> {
         let matches = KNOWN_ANTICHEAT_DRIVERS
             .iter()
             .any(|known| driver.eq_ignore_ascii_case(known));
-        if matches && !found.iter().any(|d: &String| d.eq_ignore_ascii_case(driver)) {
+        if matches
+            && !found
+                .iter()
+                .any(|d: &String| d.eq_ignore_ascii_case(driver))
+        {
             found.push(driver.clone());
         }
     }
@@ -658,8 +663,7 @@ fn restore_files_to(dir: &Path) -> Result<(), String> {
         if std::fs::read(&path).is_ok_and(|current| current == data) {
             continue;
         }
-        std::fs::write(&path, data)
-            .map_err(|e| format!("{} yazilamadi: {}", path.display(), e))?;
+        std::fs::write(&path, data).map_err(|e| format!("{} yazilamadi: {}", path.display(), e))?;
     }
     Ok(())
 }
@@ -683,11 +687,10 @@ const SELF_MACHINE: u16 = if cfg!(target_arch = "x86_64") {
 /// kopyalamak kolaydır ve belirtisi yalnızca "LoadLibraryExW failed"
 /// olduğu için nedeni anlaşılmaz. Yüklemeden önce açıkça söylüyoruz.
 fn check_arch(path: &std::path::Path) -> Result<(), String> {
-    let data = std::fs::read(path)
-        .map_err(|e| format!("{} okunamadi: {}", path.display(), e))?;
+    let data = std::fs::read(path).map_err(|e| format!("{} okunamadi: {}", path.display(), e))?;
 
-    let machine = pe_machine(&data)
-        .ok_or_else(|| format!("{} gecerli bir DLL degil.", path.display()))?;
+    let machine =
+        pe_machine(&data).ok_or_else(|| format!("{} gecerli bir DLL degil.", path.display()))?;
 
     if machine == SELF_MACHINE {
         return Ok(());
@@ -907,10 +910,26 @@ mod tests {
             )
             .unwrap_err();
 
-            assert_eq!(opens, 1, "anti-cheat varken retry yapilmamali (kod {})", code);
-            assert_eq!(cleanups, 0, "anti-cheat varken cleanup yapilmamali (kod {})", code);
-            assert_eq!(stops, 1, "ilk acilis hatasinda surucu durdurulmali (kod {})", code);
-            assert!(err.contains("EasyAntiCheat_EOSSys"), "surucu adi yazmali: {}", err);
+            assert_eq!(
+                opens, 1,
+                "anti-cheat varken retry yapilmamali (kod {})",
+                code
+            );
+            assert_eq!(
+                cleanups, 0,
+                "anti-cheat varken cleanup yapilmamali (kod {})",
+                code
+            );
+            assert_eq!(
+                stops, 1,
+                "ilk acilis hatasinda surucu durdurulmali (kod {})",
+                code
+            );
+            assert!(
+                err.contains("EasyAntiCheat_EOSSys"),
+                "surucu adi yazmali: {}",
+                err
+            );
         }
     }
 
@@ -948,7 +967,10 @@ mod tests {
             true,
             || {
                 opens += 1;
-                Err(Ok((FWP_E_ALREADY_EXISTS, "os error -2144206839".to_string())))
+                Err(Ok((
+                    FWP_E_ALREADY_EXISTS,
+                    "os error -2144206839".to_string(),
+                )))
             },
             Vec::new,
             || cleanups += 1,

@@ -446,7 +446,9 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("IPv6")));
         assert!(lines.iter().any(|l| l.contains("Atlanan")));
         assert!(
-            lines.iter().any(|l| l.contains("Liste") && l.contains("12")),
+            lines
+                .iter()
+                .any(|l| l.contains("Liste") && l.contains("12")),
             "liste girdi sayisi gorunmeli"
         );
 

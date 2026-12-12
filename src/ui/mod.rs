@@ -134,7 +134,12 @@ pub fn group(n: u64) -> String {
 
 /// Saniyeyi HH:MM:SS biçimine çevir.
 pub fn clock(secs: u64) -> String {
-    format!("{:02}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60)
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs / 60) % 60,
+        secs % 60
+    )
 }
 
 /// Çizilen çıktıdan ANSI kaçışlarını atıp görünür satırları döndür.

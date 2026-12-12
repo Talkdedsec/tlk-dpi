@@ -268,7 +268,10 @@ mod tests {
 
         // Hic secim yapilmadi: her acilis Standart
         assert_eq!(Settings::load_from(&path).profile(), Profile::Standard);
-        assert!(!Settings::is_broken_at(&path), "olmayan dosya bozuk sayilmaz");
+        assert!(
+            !Settings::is_broken_at(&path),
+            "olmayan dosya bozuk sayilmaz"
+        );
 
         // Secim sonraki acilislarda korunur
         let mut s = Settings::load_from(&path);

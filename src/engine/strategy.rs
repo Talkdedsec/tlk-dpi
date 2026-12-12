@@ -200,8 +200,7 @@ mod tests {
             let layout = packet::validate_tcp(&pkt).unwrap();
             // Checksum offload: yakalanan adreste bayraklar kapali
             let addr = WinDivertAddress::new();
-            let (fake, fake_addr) =
-                build_fake(&wd, &pkt, layout, &addr, &Profile::SplitOnly, 1);
+            let (fake, fake_addr) = build_fake(&wd, &pkt, layout, &addr, &Profile::SplitOnly, 1);
 
             let flags = u32::from_le_bytes(fake_addr.data[8..12].try_into().unwrap());
             assert_ne!(flags & (1 << 22), 0, "TCPChecksum bayragi acik olmali");
@@ -211,7 +210,10 @@ mod tests {
             let tcp_sum = layout.ip_hdr + 16;
             assert_ne!(fake[tcp_sum..tcp_sum + 2], correct[tcp_sum..tcp_sum + 2]);
             correct[tcp_sum..tcp_sum + 2].copy_from_slice(&fake[tcp_sum..tcp_sum + 2]);
-            assert_eq!(fake, correct, "TCP checksum disinda her sey gecerli kalmali");
+            assert_eq!(
+                fake, correct,
+                "TCP checksum disinda her sey gecerli kalmali"
+            );
         }
     }
 }

@@ -313,8 +313,14 @@ pub fn is_quic_initial(payload: &[u8]) -> bool {
 /// HTTP isteği mi?
 pub fn is_http_request(payload: &[u8]) -> bool {
     const METHODS: &[&[u8]] = &[
-        b"GET ", b"POST ", b"HEAD ", b"PUT ",
-        b"DELETE ", b"CONNECT ", b"OPTIONS ", b"PATCH ",
+        b"GET ",
+        b"POST ",
+        b"HEAD ",
+        b"PUT ",
+        b"DELETE ",
+        b"CONNECT ",
+        b"OPTIONS ",
+        b"PATCH ",
     ];
     METHODS.iter().any(|m| payload.starts_with(m))
 }
@@ -647,8 +653,7 @@ mod tests {
             // Kayıt ve el sıkışma uzunlukları gövdeyle tutarlı olmalı
             let record_len = u16::from_be_bytes([fake[3], fake[4]]) as usize;
             assert_eq!(record_len, total - 5);
-            let hs_len =
-                ((fake[6] as usize) << 16) | ((fake[7] as usize) << 8) | fake[8] as usize;
+            let hs_len = ((fake[6] as usize) << 16) | ((fake[7] as usize) << 8) | fake[8] as usize;
             assert_eq!(hs_len, total - 9);
         }
         // Taklit için yer kalmayan uzunluklar reddedilmeli

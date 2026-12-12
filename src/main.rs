@@ -365,7 +365,11 @@ fn start_plain(settings: &config::Settings) {
     println!("  \u{25b8} {}", profile.description());
     println!(
         "  \u{25b8} QUIC engelle: {}",
-        if settings.quic_block { "acik" } else { "kapali" }
+        if settings.quic_block {
+            "acik"
+        } else {
+            "kapali"
+        }
     );
     println!();
 
@@ -488,11 +492,7 @@ fn diagnose_mode() {
     println!();
     println!(
         "  {} Yonetici haklari",
-        if is_admin() {
-            "\u{2713}"
-        } else {
-            "\u{2717}"
-        }
+        if is_admin() { "\u{2713}" } else { "\u{2717}" }
     );
     if !is_admin() {
         println!("    WinDivert surucusu yonetici olmadan acilamaz.");
@@ -505,7 +505,10 @@ fn diagnose_mode() {
         println!("    Yalnizca belirli alanlara dokunmak icin bu dosyaya");
         println!("    satir basina bir alan adi yazin (# yorum, *. joker).");
     } else {
-        println!("    {} alan \u{2014} yalnizca bunlara mudahale edilir.", list.len());
+        println!(
+            "    {} alan \u{2014} yalnizca bunlara mudahale edilir.",
+            list.len()
+        );
     }
 
     let mut failed = false;

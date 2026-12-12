@@ -28,7 +28,13 @@ impl Star {
     fn load() -> Self {
         let frames: Vec<Vec<&str>> = STAR
             .split("\n---")
-            .map(|frame| frame.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect())
+            .map(|frame| {
+                frame
+                    .lines()
+                    .map(str::trim_end)
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            })
             .collect();
         let width = frames[0].iter().map(|l| l.len()).max().unwrap_or(0);
         let height = frames[0].len();

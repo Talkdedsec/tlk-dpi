@@ -36,29 +36,27 @@ pub fn show(stop: &AtomicBool) -> Option<Settings> {
         let mut confirm = None;
         match ev {
             Event::Resize(_, _) => {}
-            Event::Key(ke) if ke.kind == KeyEventKind::Press => {
-                match (ke.code, ke.modifiers) {
-                    (KeyCode::Up | KeyCode::Char('k'), _) => {
-                        sel = if sel > 0 { sel - 1 } else { profiles.len() - 1 };
-                    }
-                    (KeyCode::Down | KeyCode::Char('j'), _) => {
-                        sel = if sel < profiles.len() - 1 { sel + 1 } else { 0 };
-                    }
-                    (KeyCode::Char(' '), _) => settings.quic_block = !settings.quic_block,
-                    (KeyCode::Enter, _) => confirm = Some(profiles[sel]),
-                    (KeyCode::Char('c'), KeyModifiers::CONTROL) => return None,
-                    (KeyCode::Esc, _) => return None,
-                    (KeyCode::Char('q' | 'Q'), _) => return None,
-                    (KeyCode::Char(c), _) => {
-                        if let Some(idx) = c.to_digit(10).map(|d| d as usize) {
-                            if idx >= 1 && idx <= profiles.len() {
-                                confirm = Some(profiles[idx - 1]);
-                            }
+            Event::Key(ke) if ke.kind == KeyEventKind::Press => match (ke.code, ke.modifiers) {
+                (KeyCode::Up | KeyCode::Char('k'), _) => {
+                    sel = if sel > 0 { sel - 1 } else { profiles.len() - 1 };
+                }
+                (KeyCode::Down | KeyCode::Char('j'), _) => {
+                    sel = if sel < profiles.len() - 1 { sel + 1 } else { 0 };
+                }
+                (KeyCode::Char(' '), _) => settings.quic_block = !settings.quic_block,
+                (KeyCode::Enter, _) => confirm = Some(profiles[sel]),
+                (KeyCode::Char('c'), KeyModifiers::CONTROL) => return None,
+                (KeyCode::Esc, _) => return None,
+                (KeyCode::Char('q' | 'Q'), _) => return None,
+                (KeyCode::Char(c), _) => {
+                    if let Some(idx) = c.to_digit(10).map(|d| d as usize) {
+                        if idx >= 1 && idx <= profiles.len() {
+                            confirm = Some(profiles[idx - 1]);
                         }
                     }
-                    _ => {}
                 }
-            }
+                _ => {}
+            },
             _ => continue,
         }
 
@@ -162,7 +160,11 @@ fn draw(
     y += 1;
 
     // ── QUIC anahtarı ──
-    let state = if settings.quic_block { "acik" } else { "kapali" };
+    let state = if settings.quic_block {
+        "acik"
+    } else {
+        "kapali"
+    };
     let label = "  QUIC engelle";
     let gap = CW.saturating_sub(label.chars().count() + state.chars().count() + 2);
     queue!(

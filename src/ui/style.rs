@@ -15,7 +15,11 @@ pub const BRAND: (u8, u8, u8) = (182, 255, 0);
 /// Açılış logosunun başlığı
 pub const ACCENT: Color = gray(180);
 /// Seçili satır arka planı
-pub const SEL_BG: Color = Color::Rgb { r: 30, g: 30, b: 34 };
+pub const SEL_BG: Color = Color::Rgb {
+    r: 30,
+    g: 30,
+    b: 34,
+};
 /// Çalışıyor göstergesi
 const SUCCESS: (u8, u8, u8) = (110, 170, 120);
 
