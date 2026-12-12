@@ -9,6 +9,7 @@
   birlikte soruluyor. WinDivert dosyaları bunun için exe'ye de gömüldü.
 - Argümansız `tlk-dpi` artık menüyü beklemeden kayıtlı yöntemle (ilk açılışta
   Standart) başlıyor. Menü `tlk-dpi menu` ile ya da panelde `m` ile açılıyor.
+- Açılış logosu artık göz kırpan yıldız. Herhangi bir tuş atlar.
 - Çift tıklayınca Windows yönetici izni soruyor.
 - WinDivert'i engelleyen anti-cheat sürücüleri tanınıp adıyla bildiriliyor;
   takılı kalmış sürücü kaydı otomatik temizleniyor.

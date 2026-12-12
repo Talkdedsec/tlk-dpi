@@ -10,7 +10,9 @@ pub const BRIGHT: Color = gray(210);
 pub const MID: Color = gray(120);
 /// Ayırıcılar, kenarlıklar, ipuçları
 pub const DIM: Color = gray(55);
-/// Göz animasyonunun başlığı
+/// Açılış logosunun rengi (marka yeşili #B6FF00)
+pub const BRAND: (u8, u8, u8) = (182, 255, 0);
+/// Açılış logosunun başlığı
 pub const ACCENT: Color = gray(180);
 /// Seçili satır arka planı
 pub const SEL_BG: Color = Color::Rgb { r: 30, g: 30, b: 34 };

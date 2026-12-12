@@ -104,6 +104,7 @@ fn interactive_mode(open_menu_first: bool) {
     // başlanır; istenirse panelde `m` veya `tlk-dpi menu` ile menü açılır.
     let outcome = {
         let _guard = ui::TermGuard::enter();
+        ui::logo::show_animation();
         if !fix_startup_problems(&stop_requested) {
             return;
         }
