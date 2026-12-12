@@ -1,6 +1,6 @@
 # Değişiklikler
 
-## 0.2.0 (yayınlanmadı)
+## 0.2.0 (2026-12-12)
 
 **Eklenenler**
 
